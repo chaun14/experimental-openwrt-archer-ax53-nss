@@ -16,6 +16,7 @@ Apply only the patches listed for your source tree.
 - **Board support for the NSS tree.** The AX53 profile connects the RTL8367S switch to GMAC1 over 2500BASE-X and keeps the Linux DSA driver. It configures four LAN ports and a separate WAN.
 - **Wi-Fi and calibration.** The build configuration enables ath11k NSS support for the two radios. The [calibration helper](nss/prepare-wifi.py) prepares their firmware files from the unit's own ART backup. Keep the backup and any image containing those files private.
 - **Memory tuning.** An optional AX53-specific patch lowers the NSS-to-host high watermark on core 0 from 16336 to 4608. Its impact on available memory and burst throughput still needs a controlled comparison.
+- **[NAND persistence](nss/persistence/README.md).** A separate NSS build booted from the primary firmware slot with a writable UBIFS overlay. Readbacks confirmed that the installation preserved the TP-Link bootloader and secondary slot. All 14 UCI configuration files remained unchanged after a [warm reboot](nss/persistence/README.md#warm-reboot-test) and a [power cycle](nss/persistence/README.md#cold-boot-test).
 
 ## NSS test status
 

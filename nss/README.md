@@ -2,6 +2,8 @@
 
 This variant reuses the board mapping and calibration findings from the [original AX53 port](../docs/HARDWARE.md). The current test profile builds an initramfs FIT (`config@mp02.1`) for the original TP-Link U-Boot. This profile disables the Linux NAND controller and sysupgrade. It uses standard router defaults with a separate WAN and LAN DHCP service. Test on an isolated network.
 
+The [NAND persistence report](persistence/README.md) covers a separate hardware test, including the vendor boot selector, UBI volume layout and flash readback results.
+
 ## Source revisions
 
 | Component | Revision used for the local build |
@@ -22,4 +24,4 @@ This variant reuses the board mapping and calibration findings from the [origina
 
 The [original stability patch](../patches/0002-ax53-integrated-stability.patch) targets a different OpenWrt revision. The NSS tree already includes the ath11k wake CE fix and uses different memory profiles and Q6 drivers. The Realtek and UNIPHY changes still need review before porting.
 
-The local FIT passed kernel and device tree hash checks. Earlier hardware results are summarized in the [NSS test status](../README.md#nss-test-status). Long-term stability, warm reboot and routed WAN performance remain open.
+The local FIT passed kernel and device tree hash checks. Earlier hardware results are summarized in the [NSS test status](../README.md#nss-test-status). The separate NAND build retained all 14 UCI files across a [warm reboot](persistence/README.md#warm-reboot-test) and a [power cycle](persistence/README.md#cold-boot-test). Long-term stability and routed WAN performance remain open.
