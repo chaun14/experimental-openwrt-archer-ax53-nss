@@ -1,0 +1,18 @@
+diff --git a/package/kernel/mac80211/files/qca-nss-pbuf.init b/package/kernel/mac80211/files/qca-nss-pbuf.init
+index 5b56c33..14558d9 100644
+--- a/package/kernel/mac80211/files/qca-nss-pbuf.init
++++ b/package/kernel/mac80211/files/qca-nss-pbuf.init
+@@ -245,7 +245,12 @@ apply_nss_config() {
+       # Wi-Fi frames under load, 2048 is the tested fallback.
+     256 | 256m*)
+       if soc_is_ipq5018; then
+-        extra_pbuf_core0=800000 n2h_high_water_core0=16336 n2h_wifi_pool_buf=0 apply_sysctl
++        if [ "$board" = "tplink,archer-ax53-v1" ]; then
++          # Limit NSS receive buffers on the 256 MiB AX53 v1.
++          extra_pbuf_core0=800000 n2h_high_water_core0=4608 n2h_wifi_pool_buf=0 apply_sysctl
++        else
++          extra_pbuf_core0=800000 n2h_high_water_core0=16336 n2h_wifi_pool_buf=0 apply_sysctl
++        fi
+       else
+         extra_pbuf_core0=3100000 n2h_high_water_core0=30258 n2h_wifi_pool_buf=4096 apply_sysctl
+       fi

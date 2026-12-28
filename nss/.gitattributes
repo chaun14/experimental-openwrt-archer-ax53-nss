@@ -1,0 +1,5 @@
+* text=auto
+*.patch text eol=lf whitespace=-blank-at-eol,-space-before-tab
+*.config text eol=lf
+*.py text eol=lf
+*.md text eol=lf

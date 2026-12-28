@@ -1,5 +1,59 @@
 # Experimental OpenWrt for TP-Link Archer AX53 (EU) v1
 
+This fork brings Qualcomm **Network SubSystem (NSS)** support to the Archer AX53 (EU) v1. It combines [Jick238's AX53 board support](https://github.com/Jick238/experimental-openwrt-archer-ax53) with [kuncy7's IPQ50xx NSS integration](https://github.com/kuncy7/openwrt-nss-edma). The goal is to evaluate Ethernet and Wi-Fi offload on the IPQ5018 with the RTL8367S switch and 256 MiB of RAM.
+
+## Which sources to use
+
+| Development target | Source revision | Files in this repository |
+| --- | --- | --- |
+| AX53 with NSS | [kuncy7/openwrt-nss-edma at `519cb93`](https://github.com/kuncy7/openwrt-nss-edma/tree/519cb93863b997c3e08ddaaa249fa5013d111fb6) | [NSS patches](nss/patches/), [build configuration](nss/ax53.config) and [source notes](nss/README.md) |
+| Original AX53 port | [OpenWrt at `3ab5204`](https://github.com/openwrt/openwrt/tree/3ab520425b127d66617bfeb1e2805b4f20109f95) | [Original patches](patches/), [build script](scripts/apply-to-openwrt.sh) and [documentation](docs/) |
+
+Apply only the patches listed for your source tree.
+
+## What this fork adds
+
+- **Board support for the NSS tree.** The AX53 profile connects the RTL8367S switch to GMAC1 over 2500BASE-X and keeps the Linux DSA driver. It configures four LAN ports and a separate WAN.
+- **Wi-Fi and calibration.** The build configuration enables ath11k NSS support for the two radios. The [calibration helper](nss/prepare-wifi.py) prepares their firmware files from the unit's own ART backup. Keep the backup and any image containing those files private.
+- **Memory tuning.** An optional AX53-specific patch lowers the NSS-to-host high watermark on core 0 from 16336 to 4608. Its impact on available memory and burst throughput still needs a controlled comparison.
+
+## NSS test status
+
+On one Archer AX53 EU v1, the NSS development build reached **698 Mbit/s downstream with one TCP stream**, up from **451 Mbit/s** on the tuned build without NSS (**+55%**). Single-stream upload stayed close at 450 versus 457 Mbit/s. The largest change was in CPU load during downloads.
+
+### Local Wi-Fi throughput
+
+We ran iperf3 between a 5 GHz Wi-Fi 6 client (80 MHz) and a wired Gigabit LAN host on 28 December 2026. Each result below covers one 10-second TCP run. The wired host reported sender throughput for downloads to the client and receiver throughput for uploads. CPU figures are mean utilization per router core during the download.
+
+| Development build | TCP streams | Download (Mbit/s) | Upload (Mbit/s) | Download CPU0 / CPU1 |
+| --- | ---: | ---: | ---: | ---: |
+| Without NSS, initial settings | 1 | 335 | 345 | 91.8% / 6.7% |
+| Without NSS, IRQ redistribution and performance governor | 1 | 451 | 457 | 96.8% / 51.0% |
+| NSS enabled | 1 | 698 | 450 | 4.5% / 5.5% |
+| Without NSS, tuned | 4 | 420 | &mdash; | 92.1% / 57.9% |
+| NSS enabled | 4 | 735 | 619 | 3.1% / 6.8% |
+
+With four streams, download throughput rose **75%** from 420 to 735 Mbit/s. We have no matching four-stream upload result for the tuned build. During the NSS runs, ECM reported active accelerated TCP connections and NSS IPv4 receive counters increased. These counters include background traffic.
+
+The measurements compare development builds on a local bridge. Kernel versions, switch flow control and radio conditions also differed. Isolating the effect of NSS requires repeated runs on the same build with offload toggled. Routed WAN and NAT performance remain unverified.
+
+### Sustained traffic and memory
+
+A longer download on the early NSS build triggered three out-of-memory kills. This prompted the [AX53 buffer adjustment](nss/patches/0002-limit-ax53-v1-nss-buffers.patch). On a later build with the high watermark set to 4608, separate four-stream runs completed **90 seconds each** at **760 Mbit/s down** and **546 Mbit/s up**. Minimum sampled available memory was 11.4 MiB and 11.6 MiB respectively. We recorded no OOM kills or allocation stalls in those two runs. Long-term stability remains open.
+
+These results come from earlier development builds. We also verified LuCI access over LAN4 and brought up both radios. The current initramfs test image builds locally and passed kernel and device tree integrity checks. Hardware validation of that exact image is pending.
+
+## Credits
+
+- **[Jick238](https://github.com/Jick238/experimental-openwrt-archer-ax53)** developed the original AX53 port and documented the switch wiring, radio calibration, boot behavior and stability investigations. The original source series and hardware reports are preserved below.
+- **[kuncy7](https://github.com/kuncy7/openwrt-nss-edma)** integrated NSS with the upstream IPQ5018 Ethernet stack and maintains the [NSS package feed](https://github.com/kuncy7/nss-packages). The [IPQ50xx notes](https://github.com/kuncy7/openwrt-nss-edma/blob/519cb93863b997c3e08ddaaa249fa5013d111fb6/README.ipq50xx.md#acknowledgements) credit Julius Bairaktaris for the upstream-driver approach, ADCDS for early IPQ5018 NSS work, George Moussalem for the IPQ50xx target and Ethernet drivers, and qosmio for packaging and firmware archives.
+- **[chaun14](https://github.com/chaun14/experimental-openwrt-archer-ax53-nss)** adapted the AX53 profile to the NSS tree, integrated the calibration helper and board-specific memory settings, and tested the port on an EU v1 unit.
+- **[OpenWrt](https://github.com/openwrt/openwrt), [LuCI](https://github.com/openwrt/luci) and Linux contributors** provide the build system, management interface and drivers.
+
+---
+
+## Original AX53 port by Jick238
+
 Experimental port tested on one physical AX53 EU v1. Updated **2026-11-19**; latest documented device observations are from **2026-11-15**. Not official OpenWrt support or a ready-to-flash release. AX53 v2 is outside this project.
 
 ## Status
