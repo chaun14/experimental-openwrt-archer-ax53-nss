@@ -6,7 +6,7 @@ Check the label **before downloading anything**. These guides cover the Archer A
 
 | What is running now? | What you can do |
 | --- | --- |
-| TP-Link firmware, first installation | Get the [stock-install artifact](../nss/sysupgrade/README.md#github-actions) and follow its [UART and backup procedure](../nss/installer/README.md). |
+| TP-Link firmware, first installation | Get the [stock-install ZIP](../nss/sysupgrade/README.md#downloads) and follow its [UART and backup procedure](../nss/installer/README.md). |
 | TP-Link firmware, temporary test | Try OpenWrt temporarily. Follow [01](01-hardware-and-uart.md) → [02](02-backup-and-recovery.md) → [03](03-building-openwrt.md) → [04](04-booting-openwrt.md). A normal reboot ends the test. |
 | Private guide 03 initramfs | [Check Wi-Fi and NSS](04-booting-openwrt.md#verify-the-running-system). Keep the firmware upgrade button untouched. Settings disappear at reboot. |
 | AX53-NSS already installed on NAND | Start with [07 · Updating an installed system](07-sysupgrade.md). Check the running validator before choosing an image. Some earlier builds block upgrades. |

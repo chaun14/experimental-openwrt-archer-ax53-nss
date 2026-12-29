@@ -2,9 +2,9 @@
 
 This fork brings Qualcomm **Network SubSystem (NSS)** support to the Archer AX53 (EU) v1. It combines [Jick238's AX53 board support](https://github.com/Jick238/experimental-openwrt-archer-ax53) with [kuncy7's IPQ50xx NSS integration](https://github.com/kuncy7/openwrt-nss-edma). It targets the IPQ5018 with the RTL8367S switch and 256 MiB of RAM. The AX53 v2 uses a different board profile.
 
-[Start here](guides/README.md) · [Try OpenWrt in RAM](guides/01-hardware-and-uart.md) · [Update an installed system](guides/07-sysupgrade.md) · [Recovery](guides/06-restoring-stock.md)
+[Start here](guides/README.md) · [Releases](https://github.com/chaun14/experimental-openwrt-archer-ax53-nss/releases) · [Try OpenWrt in RAM](guides/01-hardware-and-uart.md) · [Update an installed system](guides/07-sysupgrade.md) · [Recovery](guides/06-restoring-stock.md)
 
-**Running TP-Link firmware?** The experimental [first-install kit](nss/installer/README.md) requires UART, a verified NAND backup and a matching pair of images from [one workflow run](nss/sysupgrade/README.md#github-actions). The conversion has been tested on one EU v1. Neither image belongs in the TP-Link web updater.
+**Running TP-Link firmware?** The experimental [first-install kit](nss/installer/README.md) requires [compatible UART hardware and precision soldering](guides/01-hardware-and-uart.md), a verified NAND backup and the complete [stock-install ZIP](nss/sysupgrade/README.md#downloads). The conversion has been tested on one EU v1. Neither image belongs in the TP-Link web updater.
 
 [Join the Discord server](https://discord.gg/dzy9uEprCu) to discuss the AX53 NSS port and share test results.
 
@@ -41,6 +41,10 @@ These bridged Wi-Fi tests used different kernel versions, switch flow control se
 ### Sustained traffic and memory
 
 A longer download on the early NSS build triggered three out-of-memory kills. This prompted the [AX53 buffer adjustment](nss/patches/0002-limit-ax53-v1-nss-buffers.patch). On a later build with the high watermark set to 4608, separate four-stream runs completed **90 seconds each** at **760 Mbit/s down** and **546 Mbit/s up**. Minimum sampled available memory was 11.4 MiB and 11.6 MiB respectively. We recorded no OOM kills or allocation stalls in those two runs.
+
+## AI-assisted development
+
+We used AI tools to help write and debug code and prepare documentation for this fork. We tested the firmware on one Archer AX53 (EU) v1. Errors may remain. Review the [test results](docs/VALIDATION.md) and [known issues](docs/KNOWN-ISSUES.md) before flashing.
 
 ## Credits
 

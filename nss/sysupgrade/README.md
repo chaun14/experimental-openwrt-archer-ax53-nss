@@ -2,6 +2,24 @@
 
 **Experimental NAND profile for the EU v1.** Build once without an ART input. Each router supplies its own calibration at boot. The same package works with the matching stock installer and with compatible installed upgrade hooks. The [TFTP test image](../../guides/04-booting-openwrt.md) blocks upgrades. Never force a rejected image.
 
+## Downloads
+
+Choose one asset from [Releases](https://github.com/chaun14/experimental-openwrt-archer-ax53-nss/releases) and download its `SHA256SUMS` into the same empty directory.
+
+| Starting point | Release asset |
+| --- | --- |
+| Original TP-Link firmware | `*-stock-install.zip` contains the [installer](../installer/README.md) and its matching firmware. |
+| Compatible AX53-NSS installation | `*-sysupgrade.bin` for [guide 07](../../guides/07-sysupgrade.md). |
+
+On Linux, run `sha256sum --ignore-missing -c SHA256SUMS` and require `OK` for the file you chose. Extract the installer ZIP in a separate directory to keep its internal manifest intact.
+
+To verify GitHub build provenance with a recent GitHub CLI, substitute the release tag and downloaded filename.
+
+```sh
+gh attestation verify '<FILENAME>' --repo chaun14/experimental-openwrt-archer-ax53-nss \
+  --source-ref 'refs/tags/<TAG>' --deny-self-hosted-runners
+```
+
 ## GitHub Actions
 
 Open [Build Archer AX53 EU v1 firmware](https://github.com/chaun14/experimental-openwrt-archer-ax53-nss/actions/workflows/build-ax53.yml). Select a successful run for the intended commit. Maintainers can start a build with **Run workflow**. Download the artifact for your starting point and extract it before checking its manifest.
@@ -11,7 +29,13 @@ Open [Build Archer AX53 EU v1 firmware](https://github.com/chaun14/experimental-
 | Compatible AX53-NSS installation | `ax53-eu-v1-nss-<commit>` | Versioned sysupgrade package and `SHA256SUMS`. Follow [guide 07](../../guides/07-sysupgrade.md). |
 | Original TP-Link firmware | `ax53-eu-v1-stock-install-<commit>` | [First-install instructions](../installer/README.md), `ax53-install.itb`, matching sysupgrade package, `stock-receipt.py`, `TFTP.txt` and `SHA256SUMS`. |
 
-The first pass produces the sysupgrade package. The second pass pins its SHA-256 inside the installer and reuses the toolchain. Even two builds from the same commit can have different hashes. Use the complete kit from one run. The job summary lists the TFTP byte count, CRC32 and SHA-256 values. Artifacts expire after seven days. The workflow does not publish releases. Keep backups, receipts and ART on the local PC.
+The first pass produces the sysupgrade package. The second pass pins its SHA-256 inside the installer and reuses the toolchain. Even two builds from the same commit can have different hashes. Use the complete kit from one run. The job summary lists the TFTP byte count, CRC32 and SHA-256 values. Workflow artifacts expire after seven days. Keep backups, receipts and ART on the local PC.
+
+### Prepare a release
+
+Push a new tag matching [nss/VERSION](../VERSION) on the reviewed commit, for example `v0.1.0` for `0.1.0`. GitHub builds both artifacts. A separate job verifies their digests, checks the two firmware copies, and attests the BIN, ZIP and `SHA256SUMS`.
+
+Fill in **Release notes** in the draft on [Releases](https://github.com/chaun14/experimental-openwrt-archer-ax53-nss/releases), check all three assets and publish it manually. An existing draft or release blocks replacement. Manual runs upload artifacts without creating a release.
 
 ## Runtime calibration
 

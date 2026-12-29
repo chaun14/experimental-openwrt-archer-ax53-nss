@@ -43,23 +43,27 @@ For passive UART monitoring, leave the bridge RX and ground connected. Disable a
 
 ## Verify the package on the PC
 
-Use a [local dynamic build](05-nand-installation.md#dynamic-profile) or a trusted [workflow artifact](../nss/sysupgrade/README.md#github-actions) when available. Extract the artifact ZIP on the PC. Keep the matching `SHA256SUMS` with the files. A matching checksum detects corruption. The package is unsigned, so check the source and build commit too.
+For a [release](../nss/sysupgrade/README.md#downloads), download the standalone `-sysupgrade.bin` and its `SHA256SUMS`. The installer ZIP is optional for this checksum check. GitHub attestations let you verify provenance separately from the router's compatibility checks.
 
-Run in the extracted artifact directory or the **complete** local `ax53-upgrade` output directory. The local manifest also checks `primary.ubi`.
+Run the checks in that directory, an extracted [workflow artifact](../nss/sysupgrade/README.md#github-actions) or the complete [local build directory](05-nand-installation.md#dynamic-profile).
 
 ```sh
 (
     set -eu
     set -- openwrt-ax53-v1-nss-v*-sysupgrade.bin
     test "$#" -eq 1 && test -f "$1" || exit 1
-    sha256sum -c SHA256SUMS
+    if grep -q -- '-stock-install\.zip$' SHA256SUMS; then
+        sha256sum --ignore-missing -c SHA256SUMS
+    else
+        sha256sum -c SHA256SUMS
+    fi
     digest=$(sha256sum "$1")
     grep -Fx "$digest" SHA256SUMS
     wc -c < "$1"
 )
 ```
 
-Expect `OK` for every entry, then the exact SHA-256, filename and byte count. Stop if anything is missing or fails. Keep these values for the upload. A `-dev+` suffix identifies a development build. [Version details](../nss/README.md#ax53-nss-version).
+Expect `OK` for the sysupgrade file, then the exact SHA-256, filename and byte count. Stop if anything is missing or fails. Keep these values for the upload. A `-dev+` suffix identifies a development build. [Version details](../nss/README.md#ax53-nss-version).
 
 ## Check without flashing
 

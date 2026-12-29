@@ -1,6 +1,9 @@
 # First installation on the TP-Link Archer AX53 (EU) v1
 
-Extract the complete `ax53-eu-v1-stock-install-<commit>` artifact from [one successful workflow run](https://github.com/chaun14/experimental-openwrt-archer-ax53-nss/actions/workflows/build-ax53.yml) into an empty directory. Keep its `.itb`, `.bin` and checksums together. The installer requires the exact SHA-256 of its companion sysupgrade file. Even a rebuild of the same commit can produce a different digest.
+> [!WARNING]
+> First installation requires opening the router, a UART adapter compatible with the board's logic levels, and **precision soldering** to bridge tiny pads on the PCB.
+
+Get the [stock-install ZIP](https://github.com/chaun14/experimental-openwrt-archer-ax53-nss/blob/main/nss/sysupgrade/README.md#downloads) from Releases or the `ax53-eu-v1-stock-install-<commit>` artifact from [one successful workflow run](https://github.com/chaun14/experimental-openwrt-archer-ax53-nss/actions/workflows/build-ax53.yml). Extract it into an empty directory. Keep its `.itb`, `.bin` and checksums together. The installer requires the exact SHA-256 of its companion sysupgrade file. Even a rebuild of the same commit can produce a different digest.
 
 **Already running AX53-NSS?** Use [guide 07](https://github.com/chaun14/experimental-openwrt-archer-ax53-nss/blob/main/guides/07-sysupgrade.md) for a compatible installation. The stock installer rejects an existing OpenWrt layout. Never upload either image to the TP-Link web updater.
 

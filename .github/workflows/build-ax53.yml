@@ -2,6 +2,8 @@ name: Build Archer AX53 EU v1 firmware
 
 on:
   workflow_dispatch:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
 
 permissions:
   contents: read
@@ -12,6 +14,13 @@ concurrency:
 
 jobs:
   build:
+    if: github.event_name == 'workflow_dispatch' || github.event.created
+    outputs:
+      upgrade_id: ${{ steps.upgrade.outputs.artifact-id }}
+      upgrade_sha: ${{ steps.upgrade.outputs.artifact-digest }}
+      kit_id: ${{ steps.kit.outputs.artifact-id }}
+      kit_sha: ${{ steps.kit.outputs.artifact-digest }}
+      notes: ${{ steps.notes.outputs.body }}
     runs-on: ubuntu-24.04
     timeout-minutes: 330
     env:
@@ -28,6 +37,17 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+
+      - name: Check release tag against the firmware version
+        if: github.event_name == 'push'
+        shell: bash
+        run: |
+          version=$(cat nss/VERSION)
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ || "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::The release tag must match v followed by nss/VERSION."
+            exit 1
+          fi
+          test "$(git rev-parse "refs/tags/$GITHUB_REF_NAME^{commit}")" = "$GITHUB_SHA"
 
       - name: Install build dependencies
         run: |
@@ -105,11 +125,37 @@ jobs:
           mkdir ../artifact
           packages=(openwrt-ax53-v1-nss-v*-sysupgrade.bin)
           test "${#packages[@]}" -eq 1
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            test "${packages[0]}" = "openwrt-ax53-v1-nss-$GITHUB_REF_NAME-sysupgrade.bin"
+          fi
           cp "${packages[0]}" ../artifact/
           grep -F "  ${packages[0]}" SHA256SUMS > ../artifact/SHA256SUMS
           (cd ../artifact && sha256sum -c SHA256SUMS)
 
+      - name: Render release notes from the verified firmware
+        id: notes
+        if: github.event_name == 'push'
+        shell: bash
+        run: |
+          set -euo pipefail
+          bin="artifact/openwrt-ax53-v1-nss-$GITHUB_REF_NAME-sysupgrade.bin"
+          revision=$(openwrt/staging_dir/host/bin/fwtool -i - "$bin" | \
+            python3 -c 'import json,sys; print(json.load(sys.stdin)["version"]["revision"])')
+          kernel=$(awk '$1 == "kernel" { split($3, v, "~"); print v[1] }' \
+            openwrt/bin/targets/qualcommax/ipq50xx/*-tplink_archer-ax53-v1.manifest)
+          [[ "$revision" =~ ^[a-zA-Z0-9._+-]+$ && "$kernel" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          base="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          {
+            echo 'body<<AX53_NOTES_END'
+            sed -e "s|@TAG@|$GITHUB_REF_NAME|g" -e "s|@REVISION@|$revision|g" \
+                -e "s|@KERNEL@|$kernel|g" -e "s|@SOURCE@|$base/blob/$GITHUB_SHA|g" \
+                -e "s|@NSS@|https://github.com/kuncy7/openwrt-nss-edma/tree/$OPENWRT_REV|g" \
+                -e "s|@RUN@|$base/actions/runs/$GITHUB_RUN_ID|g" .github/release-notes.md
+            echo 'AX53_NOTES_END'
+          } >> "$GITHUB_OUTPUT"
+
       - name: Upload sysupgrade for installed systems
+        id: upgrade
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ax53-eu-v1-nss-${{ github.sha }}
@@ -137,6 +183,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload first-install kit
+        id: kit
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ax53-eu-v1-stock-install-${{ github.sha }}
@@ -150,3 +197,84 @@ jobs:
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
+
+  draft:
+    name: Prepare draft release
+    needs: build
+    if: github.event_name == 'push' && github.event.created && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      GH_REPO: ${{ github.repository }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # No checkout or firmware build in the job with release permissions.
+      - name: Fetch and verify the two archives from this build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPGRADE_ID: ${{ needs.build.outputs.upgrade_id }}
+          UPGRADE_SHA: ${{ needs.build.outputs.upgrade_sha }}
+          KIT_ID: ${{ needs.build.outputs.kit_id }}
+          KIT_SHA: ${{ needs.build.outputs.kit_sha }}
+        run: |
+          set -euo pipefail
+          fetch_archive() {
+            local sha=${2#sha256:}
+            [[ "$1" =~ ^[0-9]+$ && "$sha" =~ ^[0-9a-f]{64}$ ]]
+            gh api "repos/$GH_REPO/actions/artifacts/$1/zip" > "$3"
+            printf '%s  %s\n' "$sha" "$3" | sha256sum -c -
+          }
+
+          prefix="openwrt-ax53-v1-nss-$GITHUB_REF_NAME"
+          bin="$prefix-sysupgrade.bin"
+          kit="$prefix-stock-install.zip"
+          mkdir release
+          fetch_archive "$UPGRADE_ID" "$UPGRADE_SHA" upgrade.zip
+          fetch_archive "$KIT_ID" "$KIT_SHA" "release/$kit"
+
+          # Preserve the installer ZIP exactly as uploaded. Never run files from it.
+          printf '%s\n' "$bin" SHA256SUMS ax53-install.itb README.md stock-receipt.py TFTP.txt | sort > expected
+          unzip -tq "release/$kit"
+          unzip -Z1 "release/$kit" | sort | diff -u expected -
+          unzip -p upgrade.zip "$bin" > "release/$bin"
+          cd release
+          test -s "$bin"
+          digest=$(sha256sum "$bin")
+          unzip -p ../upgrade.zip SHA256SUMS | grep -Fx "$digest"
+          unzip -p "$kit" SHA256SUMS | grep -Fx "$digest"
+          unzip -p "$kit" "$bin" | cmp "$bin" -
+          sha256sum "$bin" "$kit" > SHA256SUMS
+          cat SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Attest the three release assets
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: release/*
+          create-storage-record: false
+
+      - name: Create a draft for manual review
+        env:
+          RELEASE_NOTES: ${{ needs.build.outputs.notes }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          # Refuse a moved tag or a second draft, including on workflow reruns.
+          test "$(gh api "repos/$GH_REPO/commits/$GITHUB_REF" --jq .sha)" = "$GITHUB_SHA"
+          gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[].tag_name' > released-tags
+          if grep -Fxq "$tag" released-tags; then
+            echo "::error::A draft or release already exists for $tag."
+            exit 1
+          fi
+          test -n "$RELEASE_NOTES"
+          printf '%s\n' "$RELEASE_NOTES" > notes.md
+          gh release create "$tag" --repo "$GH_REPO" --verify-tag --draft \
+            --title "AX53-NSS $tag" --notes-file notes.md \
+            release/*-sysupgrade.bin release/*-stock-install.zip release/SHA256SUMS
