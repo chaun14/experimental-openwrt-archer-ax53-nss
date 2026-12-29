@@ -65,12 +65,19 @@ jobs:
           sed -e 's/^CONFIG_TARGET_ROOTFS_INITRAMFS=y$/# CONFIG_TARGET_ROOTFS_INITRAMFS is not set/' \
               -e 's/^# CONFIG_TARGET_ROOTFS_SQUASHFS is not set$/CONFIG_TARGET_ROOTFS_SQUASHFS=y/' \
               "$port/ax53.config" > .config
-          echo CONFIG_CCACHE=y >> .config
+          # OpenWrt only accepts CONFIG_CCACHE when developer options are visible.
+          printf '%s\n' CONFIG_DEVEL=y CONFIG_CCACHE=y >> .config
           make defconfig
           for setting in TARGET_qualcommax_ipq50xx_DEVICE_tplink_archer-ax53-v1 TARGET_ROOTFS_SQUASHFS ATH11K_NSS_SUPPORT PACKAGE_luci-light CCACHE; do
-            grep -qxF "CONFIG_${setting}=y" .config
+            grep -qxF "CONFIG_${setting}=y" .config || {
+              echo "::error::Missing CONFIG_${setting}=y after make defconfig"
+              exit 1
+            }
           done
-          grep -qxF '# CONFIG_TARGET_ROOTFS_INITRAMFS is not set' .config
+          grep -qxF '# CONFIG_TARGET_ROOTFS_INITRAMFS is not set' .config || {
+            echo "::error::Expected initramfs to be disabled after make defconfig"
+            exit 1
+          }
 
       - name: Cache downloads and compiler output
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
