@@ -1,0 +1,114 @@
+name: Build Archer AX53 EU v1 sysupgrade
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ax53-sysupgrade-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    env:
+      OPENWRT_REV: 519cb93863b997c3e08ddaaa249fa5013d111fb6
+      PACKAGES_REV: 2cdd21341ffaff7d5c3f77776962ab0100c2267f
+      LUCI_REV: c36cec6b1bb77b211c249b8506e0f0831d639ffd
+      NSS_REV: 8f066ac3d502199a7b073b4295add18d4b400c70
+      CCACHE_MAXSIZE: 2G
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential clang flex bison g++ gawk gcc-multilib g++-multilib \
+            gettext git glibc-source libelf-dev libncurses-dev libssl-dev python3 \
+            python3-setuptools python3-pyelftools rsync swig unzip wget file \
+            zlib1g-dev zstd bzip2 device-tree-compiler
+          df -h .
+
+      - name: Prepare the pinned NSS tree and feeds
+        run: |
+          port="$GITHUB_WORKSPACE/nss"
+          fetch_revision() {
+            git init -q "$1"
+            git -C "$1" fetch --no-tags --depth=1 "https://github.com/$2.git" "$3"
+            git -C "$1" checkout --detach FETCH_HEAD
+            test "$(git -C "$1" rev-parse HEAD)" = "$3"
+          }
+          fetch_revision openwrt kuncy7/openwrt-nss-edma "$OPENWRT_REV"
+          cd openwrt
+          for patch in "$port"/patches/*.patch "$port"/persistence/0003-*.patch "$port"/sysupgrade/0004-*.patch; do
+            git apply --check "$patch"
+            git apply "$patch"
+          done
+          grep -E '^src-git (nss|packages|luci) ' feeds.conf.default > feeds.conf
+          mkdir -p feeds
+          fetch_revision feeds/packages openwrt/packages "$PACKAGES_REV"
+          fetch_revision feeds/luci openwrt/luci "$LUCI_REV"
+          fetch_revision feeds/nss kuncy7/nss-packages "$NSS_REV"
+          ./scripts/feeds update -i packages luci nss
+          ./scripts/feeds install -a -p nss
+          ./scripts/feeds install luci-light
+          sed -e 's/^CONFIG_TARGET_ROOTFS_INITRAMFS=y$/# CONFIG_TARGET_ROOTFS_INITRAMFS is not set/' \
+              -e 's/^# CONFIG_TARGET_ROOTFS_SQUASHFS is not set$/CONFIG_TARGET_ROOTFS_SQUASHFS=y/' \
+              "$port/ax53.config" > .config
+          echo CONFIG_CCACHE=y >> .config
+          make defconfig
+          for setting in TARGET_qualcommax_ipq50xx_DEVICE_tplink_archer-ax53-v1 TARGET_ROOTFS_SQUASHFS ATH11K_NSS_SUPPORT PACKAGE_luci-light CCACHE; do
+            grep -qxF "CONFIG_${setting}=y" .config
+          done
+          grep -qxF '# CONFIG_TARGET_ROOTFS_INITRAMFS is not set' .config
+
+      - name: Cache downloads and compiler output
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: |
+            openwrt/dl
+            openwrt/.ccache
+          key: ax53-${{ runner.os }}-${{ runner.arch }}-${{ env.OPENWRT_REV }}-${{ hashFiles('nss/**', '.github/workflows/build-ax53.yml') }}
+          restore-keys: |
+            ax53-${{ runner.os }}-${{ runner.arch }}-${{ env.OPENWRT_REV }}-
+
+      - name: Build without device data
+        working-directory: openwrt
+        run: |
+          export CCACHE_DIR="$PWD/.ccache"
+          make -j"$(nproc)" download
+          python3 ../nss/prepare-wifi.py --nand
+          make -j"$(nproc)" || make -j1 V=s
+          python3 ../nss/persistence/build-ubi.py --sysupgrade ../images
+
+      - name: Verify and select the upgrade archive
+        working-directory: images
+        run: |
+          sha256sum -c SHA256SUMS
+          mkdir ../artifact
+          packages=(openwrt-ax53-v1-nss-v*-sysupgrade.bin)
+          test "${#packages[@]}" -eq 1
+          cp "${packages[0]}" ../artifact/
+          grep -F "  ${packages[0]}" SHA256SUMS > ../artifact/SHA256SUMS
+          (cd ../artifact && sha256sum -c SHA256SUMS)
+
+      - name: Upload sysupgrade only
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ax53-eu-v1-nss-${{ github.sha }}
+          path: |
+            artifact/openwrt-ax53-v1-nss-v*-sysupgrade.bin
+            artifact/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0

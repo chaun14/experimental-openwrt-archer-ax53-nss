@@ -1,13 +1,48 @@
 #!/usr/bin/env python3
-"""Prepare Wi-Fi in a fresh, patched AX53 v1 build tree."""
+"""Stamp the build version and prepare Wi-Fi in a fresh, patched AX53 v1 build tree."""
 from functools import reduce
 from hashlib import sha256
 from operator import xor
 from pathlib import Path
+import re
 import shutil
 import struct
 import subprocess
 import sys
+
+def stamp_version():
+    """Stamp the OpenWrt display templates from the separate AX53 source tree."""
+    port = Path(__file__).resolve().parent
+    version = (port / "VERSION").read_text().strip()
+    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
+        sys.exit("Invalid AX53 version in nss/VERSION")
+
+    def git(*args):
+        return subprocess.check_output(["git", "-C", port.parent, *args], text=True).strip()
+
+    if (port.parent / ".git").exists():
+        commit = git("rev-parse", "HEAD")
+        dirty = git("status", "--porcelain", "--untracked-files=normal", "--",
+                    "nss", ".github/workflows/build-ax53.yml")
+        if dirty or f"v{version}" not in git("tag", "--points-at", commit).splitlines():
+            version += "-dev+" + commit[:8] + (".dirty" if dirty else "")
+    else:
+        version += "-dev+local"
+
+    label = f"AX53-NSS v{version}"
+    base = Path("package/base-files/files")
+    for path, token, separator in (
+        ("etc/openwrt_release", "%D %V %C", " / "),
+        ("usr/lib/os-release", "%D %V %C", " / "),
+        ("etc/banner", "%D %V, %C", "\n "),
+    ):
+        template = base / path
+        text = template.read_text()
+        if text.count(token) != 1 or "AX53-NSS v" in text:
+            sys.exit(f"Unexpected or already stamped template: {template}. Use a fresh checkout.")
+        template.write_text(text.replace(token, token + separator + label))
+    print(label)
+
 
 if len(sys.argv) != 2:
     sys.exit("Usage: python3 prepare-wifi.py --nand | /private/path/ART.bin")
@@ -52,6 +87,7 @@ if not board.startswith(b"QCA-ATH11K-BOARD"):
     sys.exit("Unexpected upstream board database.")
 files["IPQ5018/hw1.0/board-2.bin"] = board
 
+stamp_version()
 Path("files").mkdir(mode=0o700)
 for name, data in files.items():
     path = Path("files/lib/firmware/ath11k") / name

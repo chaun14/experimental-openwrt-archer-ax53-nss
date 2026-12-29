@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import struct
 import subprocess
@@ -123,7 +124,16 @@ def check_rootfs(path):
                 "Missing or stale runtime ART handler: " + name)
     require(b"ax53_caldata()" in read("etc/hotplug.d/firmware/11-ath11k-caldata"),
             "Missing factory calibration handler")
+    # Use the version in the compiled system even if the checkout has moved on.
     release = read("etc/openwrt_release").decode().splitlines()
+    description = next((line for line in release if line.startswith("DISTRIB_DESCRIPTION=")), "")
+    match = re.search(r" / AX53-NSS v([0-9]+\.[0-9]+\.[0-9]+(?:-dev\+(?:[0-9a-f]{8}(?:\.dirty)?|local))?)'$",
+                      description)
+    require(match, "Missing or invalid AX53 build version")
+    version = match.group(1)
+    label = f"AX53-NSS v{version}"
+    require(label in (line.strip() for line in read("etc/banner").decode().splitlines())
+            and f' / {label}"' in read("usr/lib/os-release").decode(), "Inconsistent AX53 build version")
     # These are the three generic scripts from the validated build, independent of ART.
     expected = {
         "lib/upgrade/platform.sh": "77b1367979eabfaefed22a97a563ce581e510a1992d69bf7292f20fb3a442cad",
@@ -138,7 +148,7 @@ def check_rootfs(path):
     revision = next((line.split("=", 1)[1].strip("'") for line in release
                      if line.startswith("DISTRIB_REVISION=")), None)
     require(revision, "Missing build revision")
-    return revision
+    return revision, version
 
 
 def check_ubi(image, payloads, volumes):
@@ -181,10 +191,10 @@ def check_ubi(image, payloads, volumes):
         require(b"".join(blocks) == raw + b"\xff" * (-len(raw) % LEB), "Payload mismatch")
 
 
-def build_upgrade(folder, payloads, revision):
+def build_upgrade(folder, payloads, revision, version):
     """Package one pair of payloads for first installation and later upgrades."""
     board = "tplink_archer-ax53-v1"
-    name = "ax53-v1-sysupgrade.bin"
+    name = f"openwrt-ax53-v1-nss-v{version}-sysupgrade.bin"
     archive = folder / name
     scripts = Path.cwd() / "scripts"
     epoch = struct.unpack_from("<I", payloads[1], 8)[0]
@@ -205,7 +215,7 @@ def build_upgrade(folder, payloads, revision):
         "supported_devices": ["tplink,archer-ax53-v1"],
         "version": {"dist": "OpenWrt", "version": "SNAPSHOT", "revision": revision,
                     "target": "qualcommax/ipq50xx", "board": board},
-        "ax53": {"calibration": "runtime-art-v1",
+        "ax53": {"version": version, "calibration": "runtime-art-v1",
                  "kernel": hashlib.sha256(kernel).hexdigest(),
                  "root": hashlib.sha256(root).hexdigest()},
     }
@@ -257,8 +267,8 @@ def main():
         folder = Path(tmp)
         (folder / "kernel.itb").write_bytes(payloads[0])
         (folder / "rootfs.squashfs").write_bytes(payloads[1])
-        revision = check_rootfs(folder / "rootfs.squashfs")
-        archive = build_upgrade(folder, payloads, revision)
+        identity = check_rootfs(folder / "rootfs.squashfs")
+        archive = build_upgrade(folder, payloads, *identity)
         outputs = ["primary.ubi", archive]
         with (folder / "SHA256SUMS").open("x") as sums:
             for name in outputs:
