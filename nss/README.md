@@ -2,7 +2,7 @@
 
 This variant reuses the board mapping and calibration findings from the [original AX53 port](../docs/HARDWARE.md). The current test profile builds an initramfs FIT (`config@mp02.1`) for the original TP-Link U-Boot. This profile disables the Linux NAND controller and sysupgrade. It uses standard router defaults with a separate WAN and LAN DHCP service. Test on an isolated network.
 
-The [NAND persistence report](persistence/README.md) covers a separate hardware test, including the vendor boot selector, UBI volume layout and flash readback results.
+The [NAND persistence report](persistence/README.md) covers the boot selector, UBI volume layout and readback results. The [offline NAND build](../guides/05-nand-installation.md#build-a-private-primary-slot-image) adds [0003](persistence/0003-ax53-v1-nand.patch) in a separate tree. This patch enables NAND access and factory MAC handling. Keep it out of the TFTP test build.
 
 ## Source revisions
 

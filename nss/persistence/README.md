@@ -76,10 +76,57 @@ The stock U-Boot console accepted input. After the cold boot, Linux still sent c
 | Earlier OpenWrt and NSS device trees | UART group `blsp0_uart0`, function 1 | No explicit assignment |
 | Running NSS build before the test | Function 1, GPIO20 low at idle | Function 3 retained, GPIO28 high at idle |
 
-Changing only GPIO20 back to GPIO mode at runtime restored interactive input. The MSM driver's receive counter rose from 2 to 46, the break counter stayed at 2 and a shell command returned the expected output. This change lasts until reboot. The proposed board fix selects `blsp0_uart1` on GPIO28/29 and leaves GPIO20/21 as configured by U-Boot. The modified device trees compiled offline. Boot validation of that change remains pending.
+Changing only GPIO20 back to GPIO mode at runtime restored interactive input. The MSM driver's receive counter rose from 2 to 46, the break counter stayed at 2 and a shell command returned the expected output. This change lasts until reboot. The board fix in [0001](../patches/0001-ipq50xx-add-archer-ax53-v1-initramfs.patch) selects `blsp0_uart1` on GPIO28/29 and leaves GPIO20/21 as configured by U-Boot. With the new pin group in a diagnostic initramfs, pressing Enter opened the console and a typed shell command returned the expected output. No runtime GPIO change was needed.
+
+## Factory MAC and UART test in RAM
+
+The [NAND profile](../../guides/05-nand-installation.md#build-a-private-primary-slot-image) built locally using cached tools and sources. To exercise its startup scripts without replacing the installed system, we also booted a private diagnostic initramfs. Its device tree marked all 17 ranges read-only and omitted the UBI root arguments. The ordinary guide 03 image disables NAND entirely.
+
+We compared the extracted network, preinit, ath11k hotplug, NSS buffer and upgrade scripts and both radio board files with the new SquashFS. They matched byte for byte. The diagnostic image used temporary network and login settings. Linux reported `initramfs`, all 17 MTD devices lacked the write flag and `tp_data` mounted read-only. UBIFS reported deferred recovery on this volume. It still exposed the factory address.
+
+| Interface | Address observed relative to the label |
+| --- | --- |
+| Ethernet controller and LAN bridge | Label |
+| WAN | Label + 1 |
+| IPQ5018, 2.4 GHz PHY | Label - 1 |
+| QCN6122, 5 GHz PHY | Label - 2 |
+
+Both 128 KiB calibration copies passed their XOR checks. Compared with the ART backup, only the MAC, flag and checksum fields differed. Both radios initialized NSS, offload reported `1` and the core 0 high watermark was `4608`. We checked PHY addresses with the access points disabled. This run did not measure throughput or check the advertised BSSIDs.
+
+The subsequent readback matched the preceding U-Boot backup for 16 ranges, including ART, both boot selectors, U-Boot and the secondary slot. In MTD11, 12 physical eraseblocks differed. All belonged to `rootfs_data` or free space in the two captures. Kernel, SquashFS and volume table blocks were unchanged. Two reads of MTD11 during this diagnostic session matched each other. These snapshots alone cannot establish when the overlay changed. The driver reported no uncorrectable ECC errors and warned that corrected-bit counts could be inaccurate.
+
+## Updated primary slot readback
+
+On the same unit, we replaced the primary slot with the updated [private UBI build](../../guides/05-nand-installation.md#build-a-private-primary-slot-image) containing the UART and factory MAC changes. Before the operation, the 14 UCI files in the configuration archive matched the active files. We saved a fresh primary-slot readback and checked all 17 ranges against the updated backup.
+
+A separate maintenance initramfs exposed only MTD11 for writing. The primary slot was detached from UBI, and the factory data volume on MTD13 remained read-only. We verified the image in RAM before writing. The 117-block UBI file contained the initial volume tables and payloads for a 336-block slot.
+
+After synchronization, all 336 erase-counter headers passed validation. Volume identifiers, payloads and unused areas matched the expected layout. Both FIT component checks passed, and SHA-256 digests of the other 16 ranges matched their pre-write values. This check took place before the first boot, which initializes the new overlay. The persistence results above apply to the earlier installation.
+
+## First boot of the updated image
+
+The UART session identified the AX53 EU v1 running OpenWrt r0-519cb93 and Linux 6.18.68. The kernel selected `ubi.mtd=rootfs` and `root=/dev/ubiblock0_1`. UBI0 attached to MTD11 with 336 good eraseblocks. Both the bad block and uncorrectable ECC counters for MTD11 were zero. SquashFS mounted read-only at `/rom`. The writable UBIFS volume `rootfs_data` on `/dev/ubi0_2` provided a 15.1 MiB overlay with 14.0 MiB available. The deferred recovery message referred to read-only `ubi1:tp_data`.
+
+The serial console accepted commands without a runtime GPIO change. The Ethernet, bridge, WAN and both PHY addresses matched the earlier diagnostic test. NSS core 0 started, both ath11k radios initialized NSS interfaces and ECM loaded. The offload parameter was `1` and the high watermark was `4608`. At the sample, 43,480 KiB of memory were available, temperature readings ranged from 39 to 41 degrees Celsius and the OOM kill and allocation stall counters were zero.
+
+No link was active on the Ethernet ports during the capture. The default LAN address and DHCP WAN configuration were present.
+
+The first `wifi status` returned `{}`. Before manual configuration, both PHYs existed and UCI already contained two `wifi-device` sections and two disabled `wifi-iface` sections. After `wifi config` followed by `wifi reload`, both radios reported `up: true` and `retry_setup_failed: false`. Their configured channels were 1 (HE20) and 36 (HE80). The interface lists stayed empty with both default APs disabled. We did not isolate which command was needed or whether the initial status would have changed on its own.
+
+### Warm reboot of the updated image
+
+A marker written under `/root` and synced before reboot was readable with the expected contents afterwards. Without another manual Wi-Fi reload, both radios reported `up: true`, `pending: false` and `retry_setup_failed: false`. The channels and widths matched the first boot. The two default APs remained disabled. The ath11k offload parameter was still `1` and the core 0 high watermark was `4608`.
+
+The capture included only the post-reboot SHA-256 digest of `/etc/config/wireless`. A byte-for-byte comparison across this reboot remains unverified.
+
+### Cold boot of the updated image
+
+The marker under `/root` survived a power cycle. Before shutdown, we recorded SHA-256 checksums of `/etc/config/*` in `/root/uci-checksums`. After power was restored, `sha256sum -c /root/uci-checksums` exited successfully. Every configuration file listed in the manifest matched its pre-shutdown contents.
+
+Both radios returned automatically on channel 1 (HE20) and channel 36 (HE80). Neither reported a pending setup or a failed retry. The AP interface lists were empty. The ath11k offload parameter remained `1` and the core 0 high watermark remained `4608`.
 
 ## Open validation
 
-- **Persistence and recovery.** Repeat both boot tests to assess reliability and validate full recovery.
-- **Factory addresses.** A follow-up build passed offline checks using the label MAC for LAN, label + 1 for WAN, label - 1 for 2.4 GHz and label - 2 for 5 GHz. It reads `tp_data` and ART through read-only partitions and edits working calibration copies. Hardware validation is pending.
+- **Recovery.** Validate full restoration of the original firmware and settings.
+- **Updated NAND profile.** Verify AP addresses and client association, then test traffic through NSS on this installation.
 - **Upgrades.** Generic sysupgrade remains blocked. Future validation must cover volume sizing, configuration retention and recovery from an interrupted update.

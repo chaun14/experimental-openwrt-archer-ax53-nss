@@ -14,10 +14,18 @@ if len(sys.argv) != 2:
 if Path("files").exists():
     sys.exit("Refusing to merge an existing files/ overlay. Use a fresh checkout.")
 config = Path(".config").read_text().splitlines()
-for option in ("TARGET_qualcommax_ipq50xx_DEVICE_tplink_archer-ax53-v1",
-               "TARGET_ROOTFS_INITRAMFS", "ATH11K_NSS_SUPPORT"):
+nand = "CONFIG_TARGET_ROOTFS_SQUASHFS=y" in config
+ram = "CONFIG_TARGET_ROOTFS_INITRAMFS=y" in config
+if ram == nand:
+    sys.exit("Select exactly one AX53 profile (initramfs or SquashFS).")
+for option in ("TARGET_qualcommax_ipq50xx_DEVICE_tplink_archer-ax53-v1", "ATH11K_NSS_SUPPORT"):
     if f"CONFIG_{option}=y" not in config:
         sys.exit(f"Missing CONFIG_{option}")
+target = Path("target/linux/qualcommax")
+dts = (target / "dts/ipq5018-archer-ax53-v1.dts").read_text()
+hotplug = (target / "ipq50xx/base-files/etc/hotplug.d/firmware/11-ath11k-caldata").read_text()
+if nand != ("ubi.mtd=rootfs " in dts) or nand != ("ax53_caldata()" in hotplug):
+    sys.exit("AX53 build configuration and NAND patch do not match.")
 
 art = Path(sys.argv[1]).read_bytes()
 if len(art) != 0x100000:
@@ -27,8 +35,11 @@ for chip, offset, bus in (("IPQ5018", 0x1000, "c000000"), ("QCN6122", 0x26800, "
     block = art[offset:offset+0x20000]
     if block[:4] != bytes.fromhex("01000404") or reduce(xor, struct.unpack("<65536H", block)) != 0xffff:
         sys.exit(f"Unexpected {chip} calibration header or checksum.")
-    for name in ("board.bin", f"cal-ahb-{bus}.wifi.bin"):
-        files[f"{chip}/hw1.0/{name}"] = block
+    files[f"{chip}/hw1.0/board.bin"] = block
+    # The NAND hotplug handler reads ART at runtime and assigns the radio MAC.
+    # A preinstalled cal file would bypass it.
+    if ram:
+        files[f"{chip}/hw1.0/cal-ahb-{bus}.wifi.bin"] = block
 
 archive = Path("dl/ath11k-firmware-2024.10.14~15f05012.tar.zst")
 if not archive.is_file() or sha256(archive.read_bytes()).hexdigest() != (
@@ -51,4 +62,4 @@ for name, data in files.items():
         parent.chmod(0o755)
     path.write_bytes(data)
     path.chmod(0o600)
-print("Wi-Fi overlay ready. Keep files/ and the resulting image private.")
+print("Wi-Fi overlay ready. Keep files/ and all resulting images private.")

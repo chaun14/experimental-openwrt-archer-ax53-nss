@@ -1,0 +1,309 @@
+diff --git a/target/linux/qualcommax/dts/ipq5018-archer-ax53-v1.dts b/target/linux/qualcommax/dts/ipq5018-archer-ax53-v1.dts
+index 94da044..ac78232 100644
+--- a/target/linux/qualcommax/dts/ipq5018-archer-ax53-v1.dts
++++ b/target/linux/qualcommax/dts/ipq5018-archer-ax53-v1.dts
+@@ -25,7 +25,7 @@
+ 	};
+ 
+ 	chosen {
+-		bootargs-append = " coherent_pool=512K";
++		bootargs-override = "ubi.mtd=rootfs root=/dev/ubiblock0_1 rootfstype=squashfs rootwait coherent_pool=512K";
+ 		stdout-path = "serial0:115200n8";
+ 	};
+ 
+@@ -141,11 +141,114 @@
+ };
+ 
+ &qpic_bam {
+-	status = "disabled";
++	status = "okay";
+ };
+ 
+ &qpic_nand {
+-	status = "disabled";
++	pinctrl-0 = <&qpic_pins>;
++	pinctrl-names = "default";
++	status = "okay";
++
++	flash@0 {
++		compatible = "spi-nand";
++		reg = <0>;
++		nand-ecc-engine = <&qpic_nand>;
++
++		/* Match the ECC geometry reported by the vendor bootloader. */
++		nand-ecc-strength = <4>;
++		nand-ecc-step-size = <512>;
++		nand-bus-width = <8>;
++
++		partitions {
++			compatible = "fixed-partitions";
++			#address-cells = <1>;
++			#size-cells = <1>;
++			partition@0 {
++				label = "audit-SBL1";
++				reg = <0x00000000 0x00080000>;
++				read-only;
++			};
++			partition@80000 {
++				label = "audit-MIBIB";
++				reg = <0x00080000 0x00080000>;
++				read-only;
++			};
++			partition@100000 {
++				label = "audit-BOOTCONFIG";
++				reg = <0x00100000 0x00040000>;
++				read-only;
++			};
++			partition@140000 {
++				label = "audit-BOOTCONFIG1";
++				reg = <0x00140000 0x00040000>;
++				read-only;
++			};
++			partition@180000 {
++				label = "audit-QSEE";
++				reg = <0x00180000 0x00100000>;
++				read-only;
++			};
++			partition@280000 {
++				label = "audit-DEVCFG";
++				reg = <0x00280000 0x00040000>;
++				read-only;
++			};
++			partition@2c0000 {
++				label = "audit-CDT";
++				reg = <0x002c0000 0x00040000>;
++				read-only;
++			};
++			partition@300000 {
++				label = "audit-APPSBLENV";
++				reg = <0x00300000 0x00080000>;
++				read-only;
++			};
++			partition@380000 {
++				label = "audit-APPSBL";
++				reg = <0x00380000 0x00140000>;
++				read-only;
++			};
++			partition@4c0000 {
++				label = "audit-ART";
++				reg = <0x004c0000 0x00100000>;
++				read-only;
++			};
++			partition@5c0000 {
++				label = "audit-TRAINING";
++				reg = <0x005c0000 0x00080000>;
++				read-only;
++			};
++			partition@640000 {
++				label = "rootfs";
++				reg = <0x00640000 0x02a00000>;
++			};
++			partition@3040000 {
++				label = "audit-rootfs_1";
++				reg = <0x03040000 0x02a00000>;
++				read-only;
++			};
++			partition@5a40000 {
++				label = "audit-tp_data";
++				reg = <0x05a40000 0x00840000>;
++				read-only;
++			};
++			partition@6280000 {
++				label = "audit-radio";
++				reg = <0x06280000 0x00440000>;
++				read-only;
++			};
++			partition@66c0000 {
++				label = "audit-data";
++				reg = <0x066c0000 0x00080000>;
++				read-only;
++			};
++			partition@6740000 {
++				label = "audit-tail";
++				reg = <0x06740000 0x018c0000>;
++				read-only;
++			};
++		};
++	};
+ };
+ 
+ /* Stock AP mode carries the physical WAN and LAN jacks over eth1 and
+@@ -298,6 +401,29 @@
+ 		};
+ 	};
+ 
++	qpic_pins: qpic-state {
++		clock-pins {
++			pins = "gpio9";
++			function = "qspi_clk";
++			drive-strength = <8>;
++			bias-disable;
++		};
++
++		cs-pins {
++			pins = "gpio8";
++			function = "qspi_cs";
++			drive-strength = <8>;
++			bias-disable;
++		};
++
++		data-pins {
++			pins = "gpio4", "gpio5", "gpio6", "gpio7";
++			function = "qspi_data";
++			drive-strength = <8>;
++			bias-disable;
++		};
++	};
++
+ 	serial_0_pins: uart0-state {
+ 		pins = "gpio28", "gpio29";
+ 		function = "blsp0_uart1";
+diff --git a/target/linux/qualcommax/image/ipq50xx.mk b/target/linux/qualcommax/image/ipq50xx.mk
+index 216e5df..dd65b82 100644
+--- a/target/linux/qualcommax/image/ipq50xx.mk
++++ b/target/linux/qualcommax/image/ipq50xx.mk
+@@ -767,7 +767,9 @@ define Device/tplink_archer-ax53-v1
+ 	DEVICE_DTS_CONFIG := config@mp02.1
+ 	SOC := ipq5018
+ 	DEVICE_PACKAGES := ath11k-firmware-ipq5018-qcn6122 kmod-dsa-rtl8365mb
+-	IMAGES :=
++	KERNEL_INSTALL := 1
++	IMAGES := rootfs.bin
++	IMAGE/rootfs.bin := append-rootfs
+ endef
+ TARGET_DEVICES += tplink_archer-ax53-v1
+ 
+diff --git a/target/linux/qualcommax/ipq50xx/base-files/etc/board.d/02_network b/target/linux/qualcommax/ipq50xx/base-files/etc/board.d/02_network
+index ff8bc8f..f0642c4 100644
+--- a/target/linux/qualcommax/ipq50xx/base-files/etc/board.d/02_network
++++ b/target/linux/qualcommax/ipq50xx/base-files/etc/board.d/02_network
+@@ -106,6 +106,26 @@ ipq50xx_setup_macs()
+ 	local wan_mac=""
+ 
+ 	case $board in
++	tplink,archer-ax53-v1)
++		local factory=/tmp/tp_data/default-mac
++		if [ -f "$factory" ] && [ ! -L "$factory" ] && [ "$(wc -c < "$factory")" = 6 ]; then
++			label_mac=$(get_mac_binary "$factory" 0)
++		fi
++		case "$label_mac" in
++			00:00:00:00:00:00|00:11:22:33:44:55) label_mac="" ;;
++			[0-9a-f][02468ace]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]) ;;
++			*) label_mac="" ;;
++		esac
++		if [ -z "$label_mac" ]; then
++			echo "AX53 v1: missing or invalid factory LAN address" >&2
++			return 0
++		fi
++		ucidef_set_interface_macaddr "lan" "$label_mac"
++		# Stock /sbin/network_get_firm increments only the low 24 bits for WAN.
++		ucidef_set_interface_macaddr "wan" "$(macaddr_add "$label_mac" 1)"
++		ucidef_set_label_macaddr "$label_mac"
++		ucidef_set_network_device_mac "eth0" "$label_mac"
++		;;
+ 	avm,fritzbox-4050)
+ 		wan_mac=$(cat /proc/device-tree/chosen/macdsl)
+ 		lan_mac=$(cat /proc/device-tree/chosen/maca)
+diff --git a/target/linux/qualcommax/ipq50xx/base-files/etc/hotplug.d/firmware/11-ath11k-caldata b/target/linux/qualcommax/ipq50xx/base-files/etc/hotplug.d/firmware/11-ath11k-caldata
+index 5d32ecb..5bbb902 100644
+--- a/target/linux/qualcommax/ipq50xx/base-files/etc/hotplug.d/firmware/11-ath11k-caldata
++++ b/target/linux/qualcommax/ipq50xx/base-files/etc/hotplug.d/firmware/11-ath11k-caldata
+@@ -11,6 +11,41 @@
+ # provide the same zero-filled dummy stock ends up with. Do NOT synthesise one
+ # from the board data blob -- that loads but breaks scanning.
+ 
++# AX53 EU v1: build a private working copy for the requested ath11k radio.
++# Never patch the ART partition or change regulatory data.
++ax53_caldata() (
++	local offset="$1" delta="$2" label="" mac=""
++	local factory=/tmp/tp_data/default-mac
++	local target="/lib/firmware/$FIRMWARE"
++	umask 077
++	FIRMWARE="$FIRMWARE.ax53.$$"
++	local tmp="/lib/firmware/$FIRMWARE"
++	trap 'rm -f "$tmp"' EXIT
++
++	caldata_extract "audit-ART" "$offset" 0x20000
++	[ "$(wc -c < "$tmp")" = 131072 ] || caldata_die "AX53: short calibration"
++	if [ -f "$factory" ] && [ ! -L "$factory" ] && [ "$(wc -c < "$factory")" = 6 ]; then
++		label=$(get_mac_binary "$factory" 0)
++	fi
++	case "$label" in
++		00:00:00:00:00:00|00:11:22:33:44:55) ;;
++		[0-9a-f][02468ace]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f]:[0-9a-f][0-9a-f])
++			mac=$(macaddr_add "$label" "$delta")
++			;;
++	esac
++	case "$mac" in
++		""|00:00:00:00:00:00|00:11:22:33:44:55)
++			echo "AX53: missing or invalid factory Wi-Fi MAC, using original calibration" >&2
++			;;
++		*)
++			ath11k_patch_mac "$mac" 0 "$tmp"
++			ath11k_set_macflag "$tmp"
++			[ "$(get_mac_binary "$tmp" 14)" = "$mac" ] || caldata_die "AX53: MAC verification failed"
++			;;
++	esac
++	mv -f "$tmp" "$target" || caldata_die "AX53: cannot publish calibration"
++)
++
+ board=$(board_name)
+ 
+ case "$FIRMWARE" in
+@@ -103,6 +138,9 @@ case "$FIRMWARE" in
+ 		ath11k_patch_mac $(mtd_get_mac_binary 0:mfgdata 0x6) 0
+ 		ath11k_set_macflag
+ 		;;
++	tplink,archer-ax53-v1)
++		ax53_caldata 0x1000 -1
++		;;
+ 	tplink,archer-ax53-v2)
+ 		caldata_extract "0:ART" 0x1000 0x20000
+ 		label_mac=$(get_mac_binary "/tmp/tp_data/default-mac" 0)
+@@ -243,6 +281,9 @@ case "$FIRMWARE" in
+ 		ath11k_patch_mac $(macaddr_add $(mtd_get_mac_binary 0:mfgdata 0x6) 64) 0
+ 		ath11k_set_macflag
+ 		;;
++	tplink,archer-ax53-v1)
++		ax53_caldata 0x26800 -2
++		;;
+ 	tplink,archer-ax53-v2)
+ 		caldata_extract "0:ART" 0x26800 0x20000
+ 		label_mac=$(get_mac_binary "/tmp/tp_data/default-mac" 0)
+diff --git a/target/linux/qualcommax/ipq50xx/base-files/lib/preinit/09_mount_tp_data b/target/linux/qualcommax/ipq50xx/base-files/lib/preinit/09_mount_tp_data
+index 015bdfa..6c4a89e 100644
+--- a/target/linux/qualcommax/ipq50xx/base-files/lib/preinit/09_mount_tp_data
++++ b/target/linux/qualcommax/ipq50xx/base-files/lib/preinit/09_mount_tp_data
+@@ -11,6 +11,10 @@ preinit_mount_tp_data() {
+ 	local mtd_name vol_name
+ 
+ 	case "$(board_name)" in
++	tplink,archer-ax53-v1)
++		mtd_name="audit-tp_data"
++		vol_name="tp_data"
++		;;
+ 	mercusys,mr80x-v2|tplink,archer-air-r5-v1|tplink,archer-ax53-v2|tplink,archer-ax55-v1|tplink,archer-ax58-v2)
+ 		mtd_name="tp_data"
+ 		vol_name="tp_data"
+diff --git a/target/linux/qualcommax/ipq50xx/base-files/lib/upgrade/platform.sh b/target/linux/qualcommax/ipq50xx/base-files/lib/upgrade/platform.sh
+index fa0b5a3..bbf017b 100644
+--- a/target/linux/qualcommax/ipq50xx/base-files/lib/upgrade/platform.sh
++++ b/target/linux/qualcommax/ipq50xx/base-files/lib/upgrade/platform.sh
+@@ -384,7 +384,7 @@ cudy_p5_check_single_rootfs() {
+ 
+ platform_check_image() {
+ 	case "$(board_name)" in
+-	tplink,archer-ax53-v1) echo "AX53 v1: RAM testing only, upgrades disabled" >&2; return 1 ;;
++	tplink,archer-ax53-v1) echo "AX53 v1: NAND upgrades disabled" >&2; return 1 ;;
+ 	cudy,p5-ubootmod)
+ 		cudy_p5_check_single_rootfs &&
+ 			nand_do_platform_check "$(board_name)" "$1"
+@@ -413,7 +413,7 @@ platform_pre_upgrade() {
+ 
+ platform_do_upgrade() {
+ 	case "$(board_name)" in
+-	tplink,archer-ax53-v1) echo "AX53 v1: RAM testing only, upgrades disabled" >&2; return 1 ;;
++	tplink,archer-ax53-v1) echo "AX53 v1: NAND upgrades disabled" >&2; return 1 ;;
+ 	avm,fritzbox-4050)
+ 		sync
+ 		CI_KERNPART="fit0"

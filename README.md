@@ -2,6 +2,10 @@
 
 This fork brings Qualcomm **Network SubSystem (NSS)** support to the Archer AX53 (EU) v1. It combines [Jick238's AX53 board support](https://github.com/Jick238/experimental-openwrt-archer-ax53) with [kuncy7's IPQ50xx NSS integration](https://github.com/kuncy7/openwrt-nss-edma). The goal is to evaluate Ethernet and Wi-Fi offload on the IPQ5018 with the RTL8367S switch and 256 MiB of RAM.
 
+[Guide index: UART, backup, building and booting OpenWrt](guides/README.md)
+
+[Join the Discord server](https://discord.gg/dzy9uEprCu) to discuss the AX53 NSS port and share test results.
+
 ## Which sources to use
 
 | Development target | Source revision | Files in this repository |
@@ -9,7 +13,7 @@ This fork brings Qualcomm **Network SubSystem (NSS)** support to the Archer AX53
 | AX53 with NSS | [kuncy7/openwrt-nss-edma at `519cb93`](https://github.com/kuncy7/openwrt-nss-edma/tree/519cb93863b997c3e08ddaaa249fa5013d111fb6) | [NSS patches](nss/patches/), [build configuration](nss/ax53.config) and [source notes](nss/README.md) |
 | Original AX53 port | [OpenWrt at `3ab5204`](https://github.com/openwrt/openwrt/tree/3ab520425b127d66617bfeb1e2805b4f20109f95) | [Original patches](patches/), [build script](scripts/apply-to-openwrt.sh) and [documentation](docs/) |
 
-Apply only the patches listed for your source tree.
+Apply only the patches listed for your source tree. For a private NAND build, follow the [separate UBI build instructions](guides/05-nand-installation.md#build-a-private-primary-slot-image). The [hardware report](nss/persistence/README.md#factory-mac-and-uart-test-in-ram) describes what we verified in RAM.
 
 ## What this fork adds
 
