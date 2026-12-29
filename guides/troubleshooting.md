@@ -53,7 +53,7 @@ uci show wireless | grep -E '=wifi-device$|=wifi-iface$|[.]disabled='
 iw dev
 ```
 
-On the [first NAND boot](../nss/persistence/README.md#first-boot-of-the-updated-image), both PHYs and all four UCI sections were already present. Both radios appeared automatically on the next boot. If this happens again, wait until startup finishes and check `wifi status` again. If it is still empty, try `wifi reload` alone from UART or a wired connection and check again after five seconds. Use `wifi config` to detect missing radios if their device sections are absent.
+Wait until startup finishes and check `wifi status` again. If it is still empty, try `wifi reload` alone from UART or a wired connection and check again after five seconds. Use `wifi config` to detect missing radios if their device sections are absent.
 
 A radio can report `up: true` while its `interfaces` list is empty. The two default APs on this build have `disabled='1'` and no encryption. Set the country, encryption and a passphrase before enabling them.
 

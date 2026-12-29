@@ -1,10 +1,8 @@
 # NAND persistence on the Archer AX53 (EU) v1
 
-**Hardware report, 28-29 December 2026.** On one 256 MiB IPQ5018 unit, the original TP-Link U-Boot loaded OpenWrt with NSS from the primary NAND slot. Linux mounted a read-only SquashFS system and a writable UBIFS overlay. All 14 UCI configuration files survived one unattended warm reboot and one cold boot after power removal.
+**Tested on one EU v1, 29 December 2026.** The original TP-Link U-Boot loads OpenWrt NSS from the primary slot. Linux 6.18.68 mounts SquashFS and a writable UBIFS overlay. Two [LuCI sysupgrades](../sysupgrade/README.md) retained all 34 backup files, including 14 UCI configuration files.
 
-[Jick238's original port](../../docs/VALIDATION.md) demonstrated NAND boot with SquashFS and UBIFS on this board. This fork adapted that layout to the [IPQ50xx NSS source tree](../README.md#source-revisions), examined the vendor slot selector and checked which parts of flash changed.
-
-The NAND build tested here was a separate development image containing this unit's Wi-Fi calibration. The [test profile in this repository](../ax53.config) builds an initramfs with NAND disabled. **Do not flash the initramfs FIT.** This report covers the design and measurements. Installation and upgrade procedures are outside its scope.
+[Jick238's original port](../../docs/VALIDATION.md) demonstrated NAND boot with SquashFS and UBIFS on this board. This fork adapted the layout to the [IPQ50xx NSS source tree](../README.md#source-revisions). The installed development firmware uses dynamic UBI volumes. The [default build in guide 05](../../guides/05-nand-installation.md#build-a-private-primary-slot-image) uses fixed allocations and blocks upgrades. The [optional profile](../sysupgrade/README.md#build-a-private-package) builds the dynamic layout and a matching upgrade package. Both images contain calibration specific to one device and must stay private.
 
 ## Storage layout
 
@@ -20,52 +18,36 @@ The device reported 128 MiB of SPI NAND with 2 KiB pages and 128 KiB physical er
 
 ### Inside the primary slot
 
-The name `rootfs` occurs at two levels. U-Boot selects the **MTD partition**. Inside it, UBI manages three volumes, one of which is also named `rootfs`. Each logical eraseblock (LEB) holds 124 KiB after UBI headers.
+The device tree selects `ubi.mtd=rootfs` and `root=/dev/ubiblock0_1`. The first identifies the MTD partition. The second selects volume 1 inside UBI0. On the running system all four volumes are dynamic. One logical eraseblock (LEB) holds 124 KiB.
 
-| UBI ID | Volume | Type | Allocation | Purpose |
-| ---: | --- | --- | --- | --- |
-| 0 | `kernel` | Static | 48 LEBs | FIT containing Linux 6.18.68 and the device tree, configuration `config@mp02.1` |
-| 1 | `rootfs` | Dynamic | 112 LEBs | Read-only SquashFS exposed through `/dev/ubiblock0_1` |
-| 2 | `rootfs_data` | Dynamic | Auto-resize | Writable UBIFS mounted at `/overlay` |
+| UBI ID | Volume | LEBs | Purpose |
+| ---: | --- | ---: | --- |
+| 0 | `kernel` | 35 | FIT with configuration `config@mp02.1`, read by TP-Link U-Boot |
+| 1 | `rootfs` | 80 | SquashFS mounted read-only at `/rom` |
+| 2 | `rootfs_data` | 195 | UBIFS mounted at `/overlay` and combined with `/rom` at `/` |
+| 127 | `provisioning` | 2 | Optional storage created by OpenWrt on the first default upgrade |
 
-The NSS FIT needed 35 LEBs, more than the stock primary kernel volume's 17. Allocating 48 LEBs for the kernel and 112 for the 80-LEB SquashFS image left 13 and 32 whole LEBs respectively for future growth. Increasing either allocation would reduce the space available for the overlay.
-
-Of the slot's 336 physical eraseblocks, UBI reserved 20 for bad-block replacement and used 4 internally. No bad blocks were reported. After the two fixed allocations, `rootfs_data` grew to the remaining 152 LEBs on this unit.
-
-The device tree used `bootargs-override` to select the primary UBI partition and SquashFS block device instead of inheriting the vendor UBIFS root arguments. OpenWrt mounted the base system at `/rom` and combined it with the writable overlay at `/`. The first running sample showed **14.3 MiB available** on the overlay.
+UBI reserved 20 of the 336 physical eraseblocks for bad-block replacement and used four internally. The 312 remaining blocks were allocated as shown. The overlay reported 19,252 KiB available after the latest upgrade. Payload sizes and available blocks determine the allocation on each installation.
 
 ## What the readbacks established
 
-1. **Baseline.** A diagnostic kernel exposed 17 read-only ranges, including the space after the last vendor partition. With no UBI device attached, SHA-256 comparisons matched the full 128 MiB data backup. The comparison excluded NAND out-of-band bytes. The driver reported no bad blocks or uncorrectable ECC errors.
-2. **Secondary boot.** A temporary `tp_boot_idx` selection booted the TP-Link kernel from `rootfs_1`. Linux attached MTD12 and reached early userspace. The selector was again undefined after reset. A second audit found changes in `rootfs_1`, `tp_data` and `radio`, while the secondary kernel remained identical. We used this post-boot snapshot as the installation baseline.
-3. **Primary slot.** The maintenance kernel exposed only MTD11 for writing. The primary readback passed UBI header, payload, unused-space and FIT checks. All **16 other ranges** matched the post-boot snapshot, including U-Boot, its environment, both boot selectors, ART and the secondary slot.
+- SHA-256 checks matched the active kernel and root filesystem to the padded upgrade payloads. The driver reported no uncorrectable ECC errors. All 16 NAND ranges outside MTD11 matched the pre-installation backup, including the space after the last vendor partition. Comparisons cover data bytes only.
+- A temporary `tp_boot_idx` selection booted the TP-Link kernel from MTD12 and reached early userspace. The selector was undefined again after reset. The boot changed data in `rootfs_1`, `tp_data` and `radio`, so the installation baseline includes those changes. See [recovery limits](../../guides/06-restoring-stock.md).
+- The separate read-only `tp_data` partition on UBI1 reported ten of twenty requested spare blocks. The primary slot on UBI0 had all twenty.
 
-The secondary boot test preceded the primary installation. It did not establish full TP-Link service availability, automatic fallback after a Linux hang or successful restoration of the entire device.
+## Settings and reboot checks
 
-## Runtime observations
+The latest [upgrade checks](../sysupgrade/README.md#what-we-verified-after-reboot) confirmed a fresh overlay, restored settings, both access points and NSS offload. After reboot, `nss_offload` was `1` and the core 0 high watermark was `4608`.
 
-During the first NAND boot, the UART adapter interrupted autoboot. A manual `bootipq` selected MTD11 and verified the FIT. Linux attached all 336 physical eraseblocks. NSS core 0 and ECM started, both ath11k radios registered NSS interfaces, and the running system reported `nss_offload=1` and a core 0 high watermark of 4608.
+### Warm reboot test
 
-Separate 90-second, four-stream TCP tests between a wired host and a 5 GHz client averaged **666 Mbit/s down and 584 Mbit/s up** at the wired endpoint. No synchronized router telemetry was collected during that pair. A later upload on DFS channel 52 stalled before completion. Its cause remains unresolved.
+On the fixed-allocation NAND profile, all 14 UCI file hashes matched after a reboot over SSH. A marker written to the overlay also survived. Linux booted from MTD11 without operator input.
 
-## Warm reboot test
+### Cold boot test
 
-On 29 December 2026 we requested a normal reboot over SSH. U-Boot continued without manual intervention. SSH returned with the same host key, a new Linux boot ID and 28 seconds of uptime. Linux again used MTD11, SquashFS and the writable UBIFS volume `rootfs_data`.
+On that profile the same files matched after power removal and restoration. Both access points and the configured LAN address returned. A cold boot of the dynamic layout after sysupgrade remains untested.
 
-| Check | Result |
-| --- | --- |
-| Saved settings | All 14 files in `/etc/config` matched their pre-reboot SHA-256 digests, including network, wireless, DHCP, firewall and NSS settings. Each matched its copy in the overlay. UCI reported no pending changes before or after reboot. |
-| Fresh write | A temporary file containing the previous boot ID was synced to the overlay before reboot. Its contents survived. We removed it and verified its absence from both the merged filesystem and the overlay. |
-| Connectivity | The configured LAN address remained active. Both access points returned. The 2.4 GHz radio stayed on channel 1. Automatic channel selection moved 5 GHz from channel 36 to 40 at 80 MHz while the configured value stayed `auto`. |
-| NSS | The running system again reported `nss_offload=1` and a core 0 high watermark of 4608. |
-
-## Cold boot test
-
-On 29 December 2026 the operator disconnected and restored power. SSH reconnected with the same host key. At the first check Linux reported a new boot ID and 110 seconds of uptime. MTD11, SquashFS and the writable UBIFS overlay were active again.
-
-All 14 UCI files matched the SHA-256 digests recorded before the warm reboot. Their overlay copies matched and UCI reported no pending changes. The configured LAN address and both access points returned. Automatic 5 GHz channel selection picked channel 36 this time. The ath11k NSS setting remained enabled and the high watermark remained 4608.
-
-### UART receive routing after boot
+## UART receive routing after boot
 
 The stock U-Boot console accepted input. After the cold boot, Linux still sent console output through `ttyMSM0` at 115200 baud, but input from the serial bridge no longer reached `askfirst`. The console controller stayed at `0x078af000` throughout.
 
@@ -93,40 +75,9 @@ We compared the extracted network, preinit, ath11k hotplug, NSS buffer and upgra
 
 Both 128 KiB calibration copies passed their XOR checks. Compared with the ART backup, only the MAC, flag and checksum fields differed. Both radios initialized NSS, offload reported `1` and the core 0 high watermark was `4608`. We checked PHY addresses with the access points disabled. This run did not measure throughput or check the advertised BSSIDs.
 
-The subsequent readback matched the preceding U-Boot backup for 16 ranges, including ART, both boot selectors, U-Boot and the secondary slot. In MTD11, 12 physical eraseblocks differed. All belonged to `rootfs_data` or free space in the two captures. Kernel, SquashFS and volume table blocks were unchanged. Two reads of MTD11 during this diagnostic session matched each other. These snapshots alone cannot establish when the overlay changed. The driver reported no uncorrectable ECC errors and warned that corrected-bit counts could be inaccurate.
-
-## Updated primary slot readback
-
-On the same unit, we replaced the primary slot with the updated [private UBI build](../../guides/05-nand-installation.md#build-a-private-primary-slot-image) containing the UART and factory MAC changes. Before the operation, the 14 UCI files in the configuration archive matched the active files. We saved a fresh primary-slot readback and checked all 17 ranges against the updated backup.
-
-A separate maintenance initramfs exposed only MTD11 for writing. The primary slot was detached from UBI, and the factory data volume on MTD13 remained read-only. We verified the image in RAM before writing. The 117-block UBI file contained the initial volume tables and payloads for a 336-block slot.
-
-After synchronization, all 336 erase-counter headers passed validation. Volume identifiers, payloads and unused areas matched the expected layout. Both FIT component checks passed, and SHA-256 digests of the other 16 ranges matched their pre-write values. This check took place before the first boot, which initializes the new overlay. The persistence results above apply to the earlier installation.
-
-## First boot of the updated image
-
-The UART session identified the AX53 EU v1 running OpenWrt r0-519cb93 and Linux 6.18.68. The kernel selected `ubi.mtd=rootfs` and `root=/dev/ubiblock0_1`. UBI0 attached to MTD11 with 336 good eraseblocks. Both the bad block and uncorrectable ECC counters for MTD11 were zero. SquashFS mounted read-only at `/rom`. The writable UBIFS volume `rootfs_data` on `/dev/ubi0_2` provided a 15.1 MiB overlay with 14.0 MiB available. The deferred recovery message referred to read-only `ubi1:tp_data`.
-
-The serial console accepted commands without a runtime GPIO change. The Ethernet, bridge, WAN and both PHY addresses matched the earlier diagnostic test. NSS core 0 started, both ath11k radios initialized NSS interfaces and ECM loaded. The offload parameter was `1` and the high watermark was `4608`. At the sample, 43,480 KiB of memory were available, temperature readings ranged from 39 to 41 degrees Celsius and the OOM kill and allocation stall counters were zero.
-
-No link was active on the Ethernet ports during the capture. The default LAN address and DHCP WAN configuration were present.
-
-The first `wifi status` returned `{}`. Before manual configuration, both PHYs existed and UCI already contained two `wifi-device` sections and two disabled `wifi-iface` sections. After `wifi config` followed by `wifi reload`, both radios reported `up: true` and `retry_setup_failed: false`. Their configured channels were 1 (HE20) and 36 (HE80). The interface lists stayed empty with both default APs disabled. We did not isolate which command was needed or whether the initial status would have changed on its own.
-
-### Warm reboot of the updated image
-
-A marker written under `/root` and synced before reboot was readable with the expected contents afterwards. Without another manual Wi-Fi reload, both radios reported `up: true`, `pending: false` and `retry_setup_failed: false`. The channels and widths matched the first boot. The two default APs remained disabled. The ath11k offload parameter was still `1` and the core 0 high watermark was `4608`.
-
-The capture included only the post-reboot SHA-256 digest of `/etc/config/wireless`. A byte-for-byte comparison across this reboot remains unverified.
-
-### Cold boot of the updated image
-
-The marker under `/root` survived a power cycle. Before shutdown, we recorded SHA-256 checksums of `/etc/config/*` in `/root/uci-checksums`. After power was restored, `sha256sum -c /root/uci-checksums` exited successfully. Every configuration file listed in the manifest matched its pre-shutdown contents.
-
-Both radios returned automatically on channel 1 (HE20) and channel 36 (HE80). Neither reported a pending setup or a failed retry. The AP interface lists were empty. The ath11k offload parameter remained `1` and the core 0 high watermark remained `4608`.
+The installed firmware uses the same address offsets. After both upgrades, the Ethernet controller, WAN port and active AP addresses matched the expected values. The console accepted input on the NAND profile with the corrected UART mapping.
 
 ## Open validation
 
-- **Recovery.** Validate full restoration of the original firmware and settings.
-- **Updated NAND profile.** Verify AP addresses and client association, then test traffic through NSS on this installation.
-- **Upgrades.** Generic sysupgrade remains blocked. Future validation must cover volume sizing, configuration retention and recovery from an interrupted update.
+- Verify a cold boot of the dynamic layout and migration to a different firmware revision.
+- Test recovery after an interrupted write and full restoration of the original firmware and settings.

@@ -29,6 +29,8 @@ Run host commands from this repository root unless a step specifies another dire
 | [05 · NAND installation](05-nand-installation.md) | Build and verify a private primary-slot UBI image offline | Primary-slot write, readback and first boot verified on one unit, no public installer |
 | [06 · Restoring stock](06-restoring-stock.md) | Returning from a test boot, secondary slot and recovery limits | Secondary boot reached early userspace, full restore untested |
 
+For a dynamic NAND layout and a private LuCI package, select the [optional sysupgrade profile](../nss/sysupgrade/README.md) before compiling in guide 05.
+
 ## Quick links
 
 - [Troubleshooting by symptom](troubleshooting.md)

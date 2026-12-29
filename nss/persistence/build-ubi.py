@@ -2,10 +2,12 @@
 """Build a private AX53 EU v1 primary-slot UBI file from local OpenWrt outputs."""
 import argparse
 import hashlib
+import json
 import os
 from pathlib import Path
 import struct
 import subprocess
+import tarfile
 import tempfile
 import zlib
 
@@ -96,7 +98,7 @@ def check_fit(blob):
     require(end == 128 << 20, "Expected 128 MiB of NAND")
 
 
-def check_rootfs(path, art):
+def check_rootfs(path, art, sysupgrade):
     def read(name):
         return subprocess.check_output([TOOLS / "unsquashfs4", "-cat", path, name])
 
@@ -106,11 +108,30 @@ def check_rootfs(path, art):
         require(board == art[offset:offset+0x20000], "ART mismatch for " + chip)
     require(b"ax53_caldata()" in read("etc/hotplug.d/firmware/11-ath11k-caldata"),
             "Missing factory calibration handler")
-    require(read("lib/upgrade/platform.sh").count(b"AX53 v1: NAND upgrades disabled") == 2,
-            "Missing upgrade guards")
+    if not sysupgrade:
+        require(read("lib/upgrade/platform.sh").count(b"AX53 v1: NAND upgrades disabled") == 2,
+                "Missing upgrade guards")
+        return
+
+    # These are the three generic scripts from the validated build, independent of ART.
+    expected = {
+        "lib/upgrade/platform.sh": "69059e0e2a25b8ae2ff4d4d874186edfbf949625ea77011927e31f8379b884d2",
+        "lib/upgrade/nand.sh": "256a3e9212e73f65f9bf81d0b003d1bb4e44aea2e5ff2c8d63620ec8af1459b0",
+        "sbin/sysupgrade": "4e05ecd976caadafd0d169e1a592a0d2a4b365f8922099e660fca927fa57e6a4",
+    }
+    for name, digest in expected.items():
+        require(hashlib.sha256(read(name)).hexdigest() == digest,
+                f"Unexpected {name}. Check the pinned sources and patch 0004.")
+    release = read("etc/openwrt_release").decode().splitlines()
+    require("DISTRIB_TARGET='qualcommax/ipq50xx'" in release, "Wrong target")
+    require("DISTRIB_RELEASE='SNAPSHOT'" in release, "Wrong release")
+    revision = next((line.split("=", 1)[1].strip("'") for line in release
+                     if line.startswith("DISTRIB_REVISION=")), None)
+    require(revision, "Missing build revision")
+    return revision
 
 
-def check_ubi(image, payloads):
+def check_ubi(image, payloads, volumes):
     def crc(data):
         return zlib.crc32(data) ^ 0xffffffff
 
@@ -133,8 +154,8 @@ def check_ubi(image, payloads):
             tables.append(data[:128*172])
             continue
         require(volume in (0, 1) and index == len(chunks[volume]) and
-                vid[5] == VOLUMES[volume][1], "Unexpected UBI block")
-        if volume == 0:
+                vid[5] == volumes[volume][1], "Unexpected UBI block")
+        if volumes[volume][1] == 2:
             length = min(LEB, len(payloads[0]) - index * LEB)
             require(length > 0 and int.from_bytes(vid[20:24], "big") == length and
                     int.from_bytes(vid[32:36], "big") == crc(data[:length]), "Static kernel CRC")
@@ -145,8 +166,8 @@ def check_ubi(image, payloads):
         record = tables[0][172*i:172*(i+1)]
         check_crc(record)
         size = int.from_bytes(record[:4], "big")
-        if i < len(VOLUMES):
-            require((size, record[12], record[16:144].rstrip(b"\0"), record[144]) == VOLUMES[i],
+        if i < len(volumes):
+            require((size, record[12], record[16:144].rstrip(b"\0"), record[144]) == volumes[i],
                     f"Unexpected layout for volume {i}")
         else:
             require(size == 0, "Extra UBI volume")
@@ -154,10 +175,65 @@ def check_ubi(image, payloads):
         require(b"".join(blocks) == raw + b"\xff" * (-len(raw) % LEB), "Payload mismatch")
 
 
+def build_upgrade(folder, payloads, art, revision):
+    """Package one pair of payloads for first installation and later upgrades."""
+    board = "tplink_archer-ax53-v1"
+    name = "ax53-v1-sysupgrade.bin"
+    archive = folder / name
+    scripts = Path.cwd() / "scripts"
+    epoch = struct.unpack_from("<I", payloads[1], 8)[0]
+    env = dict(PATH=f"{TOOLS}:/usr/bin:/bin", TMPDIR=str(folder), TOPDIR=str(Path.cwd()),
+               SOURCE_DATE_EPOCH=str(epoch))
+
+    def run(*cmd, **kwargs):
+        subprocess.run(cmd, check=True, cwd=folder, env=env, **kwargs)
+
+    # sysupgrade-tar.sh pads SquashFS to a KiB boundary. Use those exact bytes in UBI.
+    run("sh", scripts / "sysupgrade-tar.sh", "--board", board, "--kernel", "kernel.itb",
+        "--rootfs", "rootfs.squashfs", name)
+    kernel, root = payloads
+    root += bytes(-len(root) % 1024)
+    require(len(root) <= VOLUMES[1][0] * LEB, "Padded SquashFS exceeds the upgrade limit")
+    meta = {
+        "metadata_version": "1.1", "compat_version": "1.0",
+        "supported_devices": ["tplink,archer-ax53-v1"],
+        "version": {"dist": "OpenWrt", "version": "SNAPSHOT", "revision": revision,
+                    "target": "qualcommax/ipq50xx", "board": board},
+        "ax53": {"art": hashlib.sha256(art).hexdigest(),
+                 "kernel": hashlib.sha256(kernel).hexdigest(),
+                 "root": hashlib.sha256(root).hexdigest()},
+    }
+    run(TOOLS / "fwtool", "-I", "-", name, input=(json.dumps(meta) + "\n").encode())
+    require(json.loads(subprocess.check_output([TOOLS / "fwtool", "-i", "-", archive])) == meta,
+            "Firmware metadata mismatch")
+    prefix = "sysupgrade-" + board
+    members = {"CONTROL": f"BOARD={board}\n".encode(), "kernel": kernel, "root": root}
+    with tarfile.open(archive) as tar:
+        require(tar.getnames() == [prefix] + [prefix + "/" + key for key in members],
+                "Unexpected archive layout")
+        for key, data in members.items():
+            require(tar.extractfile(prefix + "/" + key).read() == data, "Mismatch in " + key)
+
+    (folder / "rootfs.squashfs").write_bytes(root)
+    run("sh", scripts / "ubinize-image.sh", "--kernel", "kernel.itb", "--rootfs",
+        "rootfs.squashfs", "primary.ubi", "-p", str(PEB), "-m", "2048", "-s", "2048")
+
+    def blocks(size):
+        return (size + LEB - 1) // LEB
+
+    # The pinned generator starts rootfs_data at 1 MiB and sets autoresize.
+    volumes = [(blocks(len(kernel)), 1, b"kernel", 0), (blocks(len(root)), 1, b"rootfs", 0),
+               (blocks(1 << 20), 1, b"rootfs_data", 1)]
+    check_ubi((folder / "primary.ubi").read_bytes(), [kernel, root], volumes)
+    return name
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("art", type=Path, help="Verified ART.bin from this unit")
     parser.add_argument("output", type=Path, help="New private directory outside the build tree")
+    parser.add_argument("--sysupgrade", action="store_true",
+                        help="Require patch 0004 and build dynamic UBI plus a private upgrade archive")
     args = parser.parse_args()
     out = args.output.resolve()
     require(Path.cwd() not in (out, *out.parents) and not out.exists(), "Use a new sibling directory")
@@ -176,23 +252,28 @@ def main():
         folder = Path(tmp)
         (folder / "kernel.itb").write_bytes(payloads[0])
         (folder / "rootfs.squashfs").write_bytes(payloads[1])
-        check_rootfs(folder / "rootfs.squashfs", args.art.read_bytes())
-        subprocess.run([TOOLS / "ubinize", "-p", str(PEB), "-m", "2048", "-s", "2048",
-                        "-o", "primary.ubi", LAYOUT], cwd=folder, check=True)
-        image = (folder / "primary.ubi").read_bytes()
-        check_ubi(image, payloads)
+        art = args.art.read_bytes()
+        revision = check_rootfs(folder / "rootfs.squashfs", art, args.sysupgrade)
+        if args.sysupgrade:
+            archive = build_upgrade(folder, payloads, art, revision)
+            outputs = ["primary.ubi", archive]
+        else:
+            subprocess.run([TOOLS / "ubinize", "-p", str(PEB), "-m", "2048", "-s", "2048",
+                            "-o", "primary.ubi", LAYOUT], cwd=folder, check=True)
+            check_ubi((folder / "primary.ubi").read_bytes(), payloads, VOLUMES)
+            outputs = ["kernel.itb", "rootfs.squashfs", "primary.ubi"]
         with (folder / "SHA256SUMS").open("x") as sums:
-            for name in ("kernel.itb", "rootfs.squashfs", "primary.ubi"):
+            for name in outputs:
                 digest = hashlib.sha256((folder / name).read_bytes()).hexdigest()
                 print(f"{digest}  {name}", file=sums)
         out.mkdir(mode=0o700)
-        for file in folder.iterdir():
-            file.rename(out / file.name)
+        for name in outputs + ["SHA256SUMS"]:
+            (folder / name).rename(out / name)
     print(f"Verified private UBI candidate in {out}. Offline testing only.")
 
 
 if __name__ == "__main__":
     try:
         main()
-    except (OSError, KeyError, ValueError, struct.error, subprocess.CalledProcessError) as error:
+    except (OSError, KeyError, ValueError, struct.error, tarfile.TarError, subprocess.CalledProcessError) as error:
         raise SystemExit(f"Cannot build AX53 image: {error}")

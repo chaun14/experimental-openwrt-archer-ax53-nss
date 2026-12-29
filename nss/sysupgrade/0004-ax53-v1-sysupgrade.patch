@@ -1,0 +1,143 @@
+diff --git a/package/base-files/files/lib/upgrade/nand.sh b/package/base-files/files/lib/upgrade/nand.sh
+--- a/package/base-files/files/lib/upgrade/nand.sh
++++ b/package/base-files/files/lib/upgrade/nand.sh
+@@ -354,7 +354,7 @@
+ 		local ubidev="$( nand_find_ubi "${CI_ROOT_UBIPART:-$CI_UBIPART}" )"
+ 		local root_ubivol="$( nand_find_volume $ubidev "$CI_ROOTPART" )"
+ 		$cmd < "$tar_file" | tar xOf - "$board_dir/root" | \
+-			ubiupdatevol /dev/$root_ubivol -s "$rootfs_length" -
++			ubiupdatevol /dev/$root_ubivol -s "$rootfs_length" - || return 1
+ 	fi
+ 	if [ "$kernel_length" ]; then
+ 		if [ "$kernel_mtd" ]; then
+@@ -370,7 +370,7 @@
+ 			local ubidev="$( nand_find_ubi "${CI_KERN_UBIPART:-$CI_UBIPART}" )"
+ 			local kern_ubivol="$( nand_find_volume $ubidev "$CI_KERNPART" )"
+ 			$cmd < "$tar_file" | tar xOf - "$board_dir/kernel" | \
+-				ubiupdatevol /dev/$kern_ubivol -s "$kernel_length" -
++				ubiupdatevol /dev/$kern_ubivol -s "$kernel_length" - || return 1
+ 		fi
+ 	fi
+ 
+diff --git a/target/linux/qualcommax/ipq50xx/base-files/lib/upgrade/platform.sh b/target/linux/qualcommax/ipq50xx/base-files/lib/upgrade/platform.sh
+--- a/target/linux/qualcommax/ipq50xx/base-files/lib/upgrade/platform.sh
++++ b/target/linux/qualcommax/ipq50xx/base-files/lib/upgrade/platform.sh
+@@ -3,7 +3,7 @@
+ PART_NAME=firmware
+ REQUIRE_IMAGE_METADATA=1
+ 
+-RAMFS_COPY_BIN='cmp dumpimage fw_printenv fw_setenv head seq'
++RAMFS_COPY_BIN='sha256sum jsonfilter cmp dumpimage fw_printenv fw_setenv head seq'
+ RAMFS_COPY_DATA='/etc/fw_env.config /var/lock/fw_printenv.lock'
+ 
+ fritzbox_remove_oem_ubi_volumes() {
+@@ -384,7 +384,7 @@
+ 
+ platform_check_image() {
+ 	case "$(board_name)" in
+-	tplink,archer-ax53-v1) echo "AX53 v1: NAND upgrades disabled" >&2; return 1 ;;
++	tplink,archer-ax53-v1) ax53_v1_check "$1" ;;
+ 	cudy,p5-ubootmod)
+ 		cudy_p5_check_single_rootfs &&
+ 			nand_do_platform_check "$(board_name)" "$1"
+@@ -413,7 +413,7 @@
+ 
+ platform_do_upgrade() {
+ 	case "$(board_name)" in
+-	tplink,archer-ax53-v1) echo "AX53 v1: NAND upgrades disabled" >&2; return 1 ;;
++	tplink,archer-ax53-v1) ax53_v1_upgrade "$1" ;;
+ 	avm,fritzbox-4050)
+ 		sync
+ 		CI_KERNPART="fit0"
+@@ -720,3 +720,91 @@
+ 		;;
+ 	esac
+ }
++
++# AX53 v1 private test build. Keep the payload format and NAND writer upstream.
++ax53_v1_layout() {
++	local m=/sys/class/mtd/mtd11 u=/sys/class/ubi/ubi0 v
++	local provision=/sys/class/ubi/ubi0_127
++	[ "$(cat "$m/name")" = rootfs ] &&
++	[ "$(cat "$m/offset")" = 6553600 ] &&
++	[ "$(cat "$m/size")" = 44040192 ] &&
++	[ "$(cat "$m/flags")" = 0x400 ] &&
++	[ "$(cat "$m/erasesize")" = 131072 ] &&
++	[ "$(cat "$m/writesize")" = 2048 ] &&
++	[ "$(cat /sys/class/mtd/mtd12/name)" = audit-rootfs_1 ] &&
++	[ "$(cat /sys/class/mtd/mtd12/flags)" = 0x0 ] &&
++	[ "$(cat /sys/class/mtd/mtd9/name)" = audit-ART ] &&
++	[ "$(cat /sys/class/mtd/mtd9/size)" = 1048576 ] &&
++	[ "$(find_mtd_index rootfs)" = 11 ] &&
++	[ "$(nand_find_ubi rootfs)" = ubi0 ] &&
++	[ "$(cat "$u/mtd_num")" = 11 ] &&
++	[ "$(cat "$u/ro_mode")" = 0 ] &&
++	[ "$(cat "$u/eraseblock_size")" = 126976 ] &&
++	[ "$(cat "$u/max_vol_count")" = 128 ] &&
++	[ "$(cat "$u/total_eraseblocks")" = 336 ] &&
++	[ "$(cat "$u/bad_peb_count")" = 0 ] &&
++	[ "$(cat "$u"_0/name)" = kernel ] &&
++	[ "$(cat "$u"_1/name)" = rootfs ] &&
++	[ "$(cat "$u"_2/name)" = rootfs_data ] &&
++	grep -qw 'ubi.mtd=rootfs' /proc/cmdline &&
++	grep -qw 'root=/dev/ubiblock0_1' /proc/cmdline || return 1
++	for v in "$u"_0 "$u"_1 "$u"_2; do
++		[ "$(cat "$v/upd_marker")" = 0 ] &&
++		[ "$(cat "$v/corrupted")" = 0 ] || return 1
++	done
++	# The initial UBI has three volumes. nand.sh can add provisioning at the last ID.
++	case "$(cat "$u/volumes_count")" in
++		3) [ ! -e "$provision" ] ;;
++		4)
++			[ "$(cat "$provision/name")" = provisioning ] &&
++			[ "$(cat "$provision/type")" = dynamic ] &&
++			[ "$(cat "$provision/reserved_ebs")" = 2 ] &&
++			[ "$(cat "$provision/upd_marker")" = 0 ] &&
++			[ "$(cat "$provision/corrupted")" = 0 ]
++			;;
++		*) return 1 ;;
++	esac
++}
++
++ax53_v1_image() {
++	local file="$1" dir=sysupgrade-tplink_archer-ax53-v1 meta bytes hash part
++	[ -f "$file" ] || return 1
++	meta="$(fwtool -q -i - "$file")" || return 1
++	[ "$(jsonfilter -s "$meta" -e '@.supported_devices[*]')" = tplink,archer-ax53-v1 ] &&
++	[ "$(jsonfilter -s "$meta" -e '@.compat_version')" = 1.0 ] &&
++	[ "$(jsonfilter -s "$meta" -e '@.version.target')" = qualcommax/ipq50xx ] || return 1
++	hash="$(sha256sum /dev/mtd9)" || return 1
++	[ "${hash%% *}" = "$(jsonfilter -s "$meta" -e '@.ax53.art')" ] || return 1
++	# Reject raw FIT/UBI, missing members, duplicates and extra directories.
++	[ "$(nand_get_magic_long "$file" cat)" = 73797375 ] || return 1
++	[ "$(tar tf "$file")" = "$(printf '%s\n' "$dir/" "$dir/CONTROL" "$dir/kernel" "$dir/root")" ] &&
++	[ "$(tar xOf "$file" "$dir/CONTROL")" = 'BOARD=tplink_archer-ax53-v1' ] &&
++	[ "$(get_magic_long_tar "$file" cat "$dir/kernel")" = d00dfeed ] &&
++	[ "$(get_magic_long_tar "$file" cat "$dir/root")" = 68737173 ] || return 1
++	for part in kernel root; do
++		bytes="$(tar xOf "$file" "$dir/$part" | wc -c)"
++		[ "$bytes" -gt 0 ] || return 1
++		case "$part" in
++			kernel) [ "$bytes" -le 6094848 ] || return 1 ;;
++			root) [ "$bytes" -le 14221312 ] || return 1 ;;
++		esac
++		hash="$(tar xOf "$file" "$dir/$part" | sha256sum)" || return 1
++		[ "${hash%% *}" = "$(jsonfilter -s "$meta" -e "@.ax53.$part")" ] || return 1
++	done
++	return 0
++}
++
++ax53_v1_check() {
++	ax53_v1_layout || { echo "AX53 v1: unexpected active NAND layout" >&2; return 74; }
++	ax53_v1_image "$1" || { echo "AX53 v1: incompatible archive, payload or calibration" >&2; return 74; }
++}
++
++ax53_v1_upgrade() {
++	ax53_v1_check "$1" || return 74
++	CI_UBIPART=rootfs
++	CI_KERNPART=kernel
++	CI_ROOTPART=rootfs
++	CI_SKIP_KERNEL_MTD=1
++	unset CI_KERN_UBIPART CI_ROOT_UBIPART CI_DATA_UBIPART
++	nand_do_upgrade "$1"
++}

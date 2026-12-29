@@ -2,7 +2,7 @@
 
 This variant reuses the board mapping and calibration findings from the [original AX53 port](../docs/HARDWARE.md). The current test profile builds an initramfs FIT (`config@mp02.1`) for the original TP-Link U-Boot. This profile disables the Linux NAND controller and sysupgrade. It uses standard router defaults with a separate WAN and LAN DHCP service. Test on an isolated network.
 
-The [NAND persistence report](persistence/README.md) covers the boot selector, UBI volume layout and readback results. The [offline NAND build](../guides/05-nand-installation.md#build-a-private-primary-slot-image) adds [0003](persistence/0003-ax53-v1-nand.patch) in a separate tree. This patch enables NAND access and factory MAC handling. Keep it out of the TFTP test build.
+The [NAND persistence report](persistence/README.md) covers the boot selector, UBI volume layout and readback results. The [offline NAND build](../guides/05-nand-installation.md#build-a-private-primary-slot-image) adds [0003](persistence/0003-ax53-v1-nand.patch) in a separate tree. This patch enables NAND access and factory MAC handling. The optional [sysupgrade profile](sysupgrade/README.md) adds patch 0004 after 0003. Keep both patches out of the TFTP test build.
 
 ## Source revisions
 
@@ -24,4 +24,4 @@ The [NAND persistence report](persistence/README.md) covers the boot selector, U
 
 The [original stability patch](../patches/0002-ax53-integrated-stability.patch) targets a different OpenWrt revision. The NSS tree already includes the ath11k wake CE fix and uses different memory profiles and Q6 drivers. The Realtek and UNIPHY changes still need review before porting.
 
-The local FIT passed kernel and device tree hash checks. Earlier hardware results are summarized in the [NSS test status](../README.md#nss-test-status). The separate NAND build retained all 14 UCI files across a [warm reboot](persistence/README.md#warm-reboot-test) and a [power cycle](persistence/README.md#cold-boot-test). Long-term stability and routed WAN performance remain open.
+The local FIT passed kernel and device tree hash checks. Earlier hardware results are summarized in the [NSS test status](../README.md#nss-test-status). The [current test unit](persistence/README.md#inside-the-primary-slot) uses dynamic UBI volumes. Two [LuCI upgrades](sysupgrade/README.md) retained all 34 backup files on that development build. Long-term stability and routed WAN performance remain open.
