@@ -4,6 +4,8 @@
 
 **Status: returning from a temporary boot is documented below.** The secondary TP-Link slot reached early userspace on one unit. Full factory restoration has not been validated.
 
+If a sysupgrade just started, keep the router powered and monitor the UART log. A disconnected SSH session or a lost browser connection is expected during reboot. Once Linux is back, use [the post-upgrade checks](07-sysupgrade.md#verify-the-reboot) before considering recovery.
+
 ## Choose the correct case
 
 | Starting point | Expected outcome |
@@ -29,6 +31,13 @@ On the test unit, the original TP-Link loader used `rootfs` by default. A tempor
 The test took place **before** the primary installation. Stock startup changed data in the secondary slot, `tp_data` and `radio`. A preserved secondary kernel therefore gives one potential recovery path, with no assurance of automatic fallback, full service readiness or unchanged shared data.
 
 ## If normal startup fails
+
+| Last visible event | What to check first |
+| --- | --- |
+| `IPQ5018#` after the countdown | The serial bridge may have interrupted startup. Check for automatic Space injection or stray characters. |
+| FIT verification fails before Linux | Save the first error. For a temporary boot, repeat the [RAM transfer](04-booting-openwrt.md#load-the-fit-into-memory) from a fresh prompt. |
+| Linux starts but LuCI is unreachable | Use UART to inspect `ip -br -4 addr` and `cat /proc/mounts`. A retained configuration may use a different LAN address. |
+| UBI attach errors or a reboot loop | Stop repeated boot attempts. Keep the backup intact and record the selected slot and first failing stage. |
 
 Keep a private UART capture from power-on through the first error. Record the board revision, selected slot, FIT verification result and UBI messages. Compare them with your [baseline](02-backup-and-recovery.md#check-the-flash-layout). Preserve the original backup separately from any later readbacks.
 

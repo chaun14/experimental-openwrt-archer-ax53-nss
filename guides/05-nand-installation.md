@@ -1,34 +1,41 @@
-# 05 · NAND installation
+# 05 · Build the NAND images
 
 [Guide index](README.md) · [Previous: Booting OpenWrt](04-booting-openwrt.md)
 
-**Scope.** Build and verify a private primary-slot UBI image offline. An optional profile also generates a private LuCI package. There is no general installer. The guide 03 FIT is for [TFTP testing](04-booting-openwrt.md) only.
+**Scope.** Build and verify a primary-slot UBI image offline. The build also generates a LuCI package. There is no general installer. The guide 03 FIT is for [TFTP testing](04-booting-openwrt.md) only.
 
 ## Storage on the test unit
 
 The original TP-Link U-Boot loads the FIT from the primary 42 MiB partition named `rootfs` (MTD11). Linux mounts a read-only SquashFS system and a writable UBIFS overlay. Readbacks confirmed that the 16 other NAND ranges, including the secondary slot and factory data, remained unchanged.
 
-The [running development build](../nss/persistence/README.md#inside-the-primary-slot) uses dynamically sized volumes and accepts an optional `provisioning` volume. The default profile uses [fixed kernel and root filesystem allocations](../nss/persistence/primary.ini) and keeps upgrades disabled.
+The [primary slot](../nss/persistence/README.md#inside-the-primary-slot) uses three dynamic UBI volumes. OpenWrt may create an optional fourth volume, `provisioning`, on upgrade. The archive works with either volume count on a compatible installation.
 
-## Build a private primary-slot image
+## Build a primary-slot image
 
-Both profiles build images offline. Do not feed `primary.ubi` to LuCI, `sysupgrade`, a TP-Link updater or `bootm`. Replacing the primary slot would discard its current overlay. Keep a separate copy of the active configuration and both the original backup and a current readback.
+If you already have a trusted sysupgrade archive, [guide 07](07-sysupgrade.md) starts with checks on the installed system. If you are on stock firmware, you can build and inspect the outputs offline. There is no public first installer yet.
 
-Start with [the pinned source and feeds](03-building-openwrt.md#prepare-the-pinned-source-and-feeds) in a **fresh** build tree. Change `BUILD=ax53-build` to `BUILD=ax53-nand-build` in that block to keep the trees separate. Stay in the same shell after installing the feeds, with `PORT` and `ART` still set. Skip the initramfs build section of guide 03.
+The build runs without a local ART file. The firmware reads calibration from the [read-only factory partition](../nss/sysupgrade/README.md#runtime-calibration) at boot. Keep a verified NAND backup for recovery.
 
-Apply [the NAND patch](../nss/persistence/0003-ax53-v1-nand.patch) on top of the two NSS patches. It enables the QPIC controller and DMA, selects the primary UBI root, and keeps all other ranges read-only. The separate WAN, LAN DHCP server and disabled Wi-Fi follow OpenWrt router defaults. Patch 0003 retains both sysupgrade guards.
+### Prepare a clean tree
+
+Start in the root of this fork. Follow [guide 03](03-building-openwrt.md#prepare-a-linux-build-environment) through **Prepare the pinned source and feeds** with `BUILD=ax53-nand-build`. Stop at **Branch here**. Stay in that terminal inside `ax53-nand-build` with `PORT` set. Skip the private RAM overlay.
+
+### Apply the NAND patches
+
+Guide 03 already applied patches 0001 and 0002. Apply the remaining two in order.
 
 ```sh
 set -eu
+test -f "$PORT/ax53.config"
 git apply --check "$PORT/persistence/0003-ax53-v1-nand.patch"
 git apply "$PORT/persistence/0003-ax53-v1-nand.patch"
+git apply --check "$PORT/sysupgrade/0004-ax53-v1-sysupgrade.patch"
+git apply "$PORT/sysupgrade/0004-ax53-v1-sysupgrade.patch"
 ```
 
-**Choose the profile now.** For the default fixed layout, continue below. For dynamic volumes and a private LuCI package, [apply patch 0004](../nss/sysupgrade/README.md#build-a-private-package) first.
+[0003](../nss/persistence/0003-ax53-v1-nand.patch) selects the primary UBI root and protects every other range. [0004](../nss/sysupgrade/0004-ax53-v1-sysupgrade.patch) adds the AX53 upgrade checks and changes how the shared NAND helper reports write failures. Use a dedicated tree. A fresh system uses router defaults with a separate WAN, a LAN DHCP server and Wi-Fi initially disabled.
 
 ## Compile the NAND profile
-
-Both profiles use the same build commands.
 
 ```sh
 sed -e 's/^CONFIG_TARGET_ROOTFS_INITRAMFS=y$/# CONFIG_TARGET_ROOTFS_INITRAMFS is not set/' \
@@ -39,31 +46,32 @@ grep -qx 'CONFIG_TARGET_ROOTFS_SQUASHFS=y' .config
 grep -qx '# CONFIG_TARGET_ROOTFS_INITRAMFS is not set' .config
 grep -qx 'CONFIG_ATH11K_NSS_SUPPORT=y' .config
 make -j4 download
-python3 "$PORT/prepare-wifi.py" "$ART"
+python3 "$PORT/prepare-wifi.py" --nand
 make -j4
 ```
 
-**If you applied 0004**, return to the [sysupgrade packaging commands](../nss/sysupgrade/README.md#package-the-compiled-images). Skip the default packaging block below.
+Record the [version](../nss/README.md#ax53-nss-version) printed by the helper. It stamps the display templates once. If only the last build command fails, retry it with `make -j1 V=s`.
 
-## Package the default profile
+## Package the compiled images
+
+Use a fresh output directory. The [builder](../nss/persistence/build-ubi.py) checks the board, firmware version, partition protections, ART hooks, upgrade scripts and payload hashes. It verifies both UBI volume tables and compares the embedded data to the archive.
 
 ```sh
-python3 "$PORT/persistence/build-ubi.py" "$ART" ../ax53-primary
-(cd ../ax53-primary && sha256sum -c SHA256SUMS)
+python3 "$PORT/persistence/build-ubi.py" --sysupgrade ../ax53-upgrade
+(cd ../ax53-upgrade && sha256sum -c SHA256SUMS)
 ```
 
-The [packaging tool](../nss/persistence/build-ubi.py) uses the build tree's `unsquashfs4` and `ubinize`. It expects a new output directory. It checks the FIT hashes, boot arguments, partition protections, calibration files and upgrade guards. It then builds the [three volumes](../nss/persistence/primary.ini), verifies both volume tables and compares the embedded payloads with the build outputs.
+### Dynamic profile
 
-| Private output | Purpose |
+Expect two successful checks in `../ax53-upgrade`.
+
+| File | Purpose |
 | --- | --- |
-| `kernel.itb` | NAND kernel and device tree, expects the SquashFS volume at boot |
-| `rootfs.squashfs` | Read-only filesystem containing this router's board data |
-| `primary.ubi` | Initial UBI contents for the primary slot, with an empty autoresizing overlay |
-| `SHA256SUMS` | Local checksums for the three files |
+| `openwrt-ax53-v1-nss-v<version>-sysupgrade.bin` | Update a compatible AX53-NSS installation using [guide 07](07-sysupgrade.md). |
+| `primary.ubi` | Initial dynamic volume contents for offline inspection. Never upload to LuCI or the TP-Link web interface. |
+| `SHA256SUMS` | Local manifest covering both outputs. The CI artifact only includes the upgrade archive and its checksum. |
 
-Keep the entire directory private. On the local cached build, the kernel used 35 of 48 LEBs and SquashFS used 80 of 112. The generated UBI file occupied 117 physical eraseblocks including the two layout copies. Its length differs from the partition capacity because empty reserved space is allocated on flash. Compare checksums within the same build. The UBI image sequence can differ between runs.
-
-**Stop here.** Passing these checks does not identify a safe target on a live router or validate a recovery procedure.
+**Stop here on stock firmware.** The UBI image is smaller than the partition. Empty space is allocated when UBI attaches. Replacing the whole slot discards the overlay and any provisioning volume. A successful build alone cannot identify a safe flash target.
 
 ## Readiness checks for a future installer
 
@@ -88,7 +96,7 @@ grep -E ' /rom | /overlay ' /proc/mounts
 df -h /overlay
 ```
 
-Expect MTD11, `rootfs_data`, read-only SquashFS and writable UBIFS on the tested unit. The [reboot checks](../nss/persistence/README.md#settings-and-reboot-checks) cover warm and cold boots of the fixed-allocation profile. On the dynamic profile, two LuCI upgrades retained all 34 backup files.
+Expect MTD11, `rootfs_data`, read-only SquashFS and writable UBIFS on the tested unit. The [reboot checks](../nss/persistence/README.md#settings-and-reboot-checks) confirmed that two LuCI upgrades and a later SSH transition retained all 34 backup files. See the [post-upgrade checks](07-sysupgrade.md#verify-the-reboot).
 
 ## References
 
@@ -97,4 +105,4 @@ Expect MTD11, `rootfs_data`, read-only SquashFS and writable UBIFS on the tested
 - [Jick238's original validation](../docs/VALIDATION.md) · [AX53 hardware discussion](https://github.com/Jick238/experimental-openwrt-archer-ax53/issues/2)
 - [Linux kernel documentation on UBI and UBIFS](https://www.kernel.org/doc/html/latest/filesystems/ubifs.html)
 
-**Next:** [06 · Restoring stock](06-restoring-stock.md)
+[06 · Recovery and stock firmware](06-restoring-stock.md) · [07 · Updating an installed system](07-sysupgrade.md)

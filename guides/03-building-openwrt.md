@@ -4,23 +4,33 @@
 
 **Goal:** produce a private AX53 EU v1 initramfs FIT with LuCI, both Wi-Fi firmware files and NSS support. The test image disables NAND access. It cannot be used for installation.
 
+For a [NAND build](05-nand-installation.md), use only the shared source preparation below. For an [existing installation and a ready-made sysupgrade package](07-sysupgrade.md), skip this guide.
+
 The earlier profile built locally. We checked the current patches, configuration and calibration preparation against local copies of the pinned repositories. The corrected UART mapping worked on a [separate diagnostic boot](../nss/persistence/README.md#uart-receive-routing-after-boot). A full rebuild from an empty cache and a boot of the exact profile below remain pending.
 
 ## Prepare a Linux build environment
 
 Build as a non-root user on a case-sensitive Linux filesystem. Install the [OpenWrt build prerequisites](https://openwrt.org/docs/guide-developer/toolchain/install-buildsystem), Python 3.9 or later, GNU tar, zstd and `fdtget` (Debian package `device-tree-compiler`). Choose a path without spaces.
 
-Start in the root of this fork. The example expects a verified sibling directory named `ax53-backup` and creates a new sibling called `ax53-build`. Keep the backup, build tree and resulting FIT private. Each router needs its own calibration.
+Start in the root of this fork. The preparation script stamps the [AX53-NSS version](../nss/README.md#ax53-nss-version) in the display templates of the build tree. The example expects a verified sibling directory named `ax53-backup` and creates a new sibling called `ax53-build`. Keep the backup, build tree and resulting FIT private. Only the TFTP test needs ART at build time. The NAND build reads calibration directly on the router. Keep a verified backup before any NAND write.
+
+Here is the expected directory layout. Run the following build blocks in the **same terminal** so that `PORT` remains set.
+
+```text
+working-directory/
+  experimental-openwrt-archer-ax53-nss/   start here
+  ax53-backup/ART.bin                     required only for the RAM build
+  ax53-build/                             created below for RAM
+  ax53-nand-build/                        alternative for guide 05
+```
 
 ## Prepare the pinned source and feeds
 
-Run the following block in a fresh shell. The patches in `nss/patches/` are for the NSS tree. The top-level `patches/` directory and `scripts/apply-to-openwrt.sh` belong to the separate original port. Do not mix the series.
+Run the following block in a fresh Bash shell at the fork root. For guide 05 only, change `BUILD=ax53-build` to `BUILD=ax53-nand-build` before running it. Stop at the first error. The patches in `nss/patches/` are for the NSS tree. The top-level `patches/` directory and `scripts/apply-to-openwrt.sh` belong to the separate original port. Do not mix the series.
 
 ```sh
 set -eu
 PORT="$PWD/nss"
-ART="$PWD/../ax53-backup/ART.bin"
-test -f "$ART"
 cd ..
 BUILD=ax53-build
 mkdir -m 700 "$BUILD"
@@ -46,11 +56,15 @@ checkout_feed nss https://github.com/kuncy7/nss-packages.git 8f066ac3d502199a7b0
 ./scripts/feeds install luci-light
 ```
 
+**Branch here.** For a NAND build, continue at [guide 05, apply the NAND patches](05-nand-installation.md#apply-the-nand-patches). For a temporary TFTP boot, continue below.
+
 ## Build the initramfs profile
 
-Continue in the same shell for the TFTP test. If you are preparing the [separate NAND profile](05-nand-installation.md#build-a-private-primary-slot-image), switch to guide 05 here.
+Run inside `ax53-build`. This image cannot read the router's NAND, so it needs the ART file from [your verified backup](02-backup-and-recovery.md#capture-and-verify). Never use someone else's ART or publish the resulting FIT.
 
 ```sh
+ART="$PORT/../../ax53-backup/ART.bin"
+test -f "$ART"
 cp "$PORT/ax53.config" .config
 make defconfig
 if ! grep -Fx -f .config "$PORT/ax53.config" | cmp - "$PORT/ax53.config"; then
@@ -62,7 +76,7 @@ python3 "$PORT/prepare-wifi.py" "$ART"
 make -j4
 ```
 
-The helper checks the ART size, calibration headers and checksums, and the downloaded ath11k archive. It refuses to merge an existing `files/` overlay. If compilation fails after the helper succeeds, retry only the failed build with `make -j1 V=s`.
+The helper stamps the [fork version](../nss/README.md#ax53-nss-version) once and checks the ART size, calibration headers and checksums, and the downloaded ath11k archive. It refuses to merge an existing `files/` overlay. If compilation fails after the helper succeeds, retry only the failed build with `make -j1 V=s`.
 
 ## Identify the result
 
@@ -90,7 +104,7 @@ print(f"Bytes: {len(data)}   CRC32: {zlib.crc32(data):08x}")
 PY
 ```
 
-Keep these values with the image. They vary with the build and calibration. These checks cover the FIT metadata and file size. Only a hardware test can confirm a successful boot.
+Keep the FIT path, byte count and CRC32 next to your UART terminal for guide 04. Record the `AX53-NSS v…` line printed by the preparation script too. They vary with the build and calibration. These checks cover the FIT metadata and file size. Only a hardware test can confirm a successful boot.
 
 ## References
 

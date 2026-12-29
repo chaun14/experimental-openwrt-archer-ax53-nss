@@ -1,64 +1,46 @@
 # Sysupgrade on the Archer AX53 (EU) v1 with NSS
 
-**Hardware report, 29 December 2026.** Two LuCI upgrades with **Keep settings** succeeded on one AX53 EU v1 using private builds based on [kuncy7/openwrt-nss-edma at `519cb93`](../README.md#source-revisions) and Linux 6.18.68. All 34 files in the configuration backup matched after each upgrade. The installed image now passes validation for another upgrade.
+**Experimental NAND profile for the EU v1.** Build once without an ART input. Each router supplies its own calibration at boot. Only an installed firmware with compatible upgrade hooks can accept the package. The [TFTP test image](../../guides/04-booting-openwrt.md) blocks upgrades. Never force a rejected image.
 
-**Optional NAND profile.** The [initramfs FIT](../../guides/04-booting-openwrt.md) and the default NAND build reject upgrades. Only an installed system with compatible upgrade hooks can accept this package. Never force a rejected image. Keep the ART backup and all resulting files private.
+## GitHub Actions
 
-## Build a private package
+Run **Build Archer AX53 EU v1 sysupgrade** manually under **Actions** once the [workflow](../../.github/workflows/build-ax53.yml) is on the default branch. The workflow pins the source and feed revisions, applies patches 0001 through 0004 and checks the package. Its artifact contains only `openwrt-ax53-v1-nss-v<version>-sysupgrade.bin` and `SHA256SUMS`. The artifact name includes the source commit. A hosted run remains unverified. It publishes no release and includes no initramfs. Keep a verified backup for recovery. Never send ART or a full NAND dump to CI.
 
-Follow [guide 05](../../guides/05-nand-installation.md#build-a-private-primary-slot-image) through patch 0003 in a dedicated AX53 NAND tree. Keep the same shell and apply [0004](0004-ax53-v1-sysupgrade.patch) **before compiling**. The patch also changes how the shared NAND helper reports write failures, so use this tree only for this profile.
+## Runtime calibration
 
-```sh
-git apply --check "$PORT/sysupgrade/0004-ax53-v1-sysupgrade.patch"
-git apply "$PORT/sysupgrade/0004-ax53-v1-sysupgrade.patch"
-```
+[Preinit](../persistence/08_ax53_boards) calls the [ART reader](../persistence/ax53-art.sh) before ath11k starts. It requires the read-only `audit-ART` character device at MTD9, offset `0x4c0000`, size 1 MiB, with 2048-byte pages. It reads two 128 KiB blocks at offsets `0x1000` and `0x26800`. Both must have the expected header and a 16-bit XOR of `0xffff`. Only then does it publish both board files under `/tmp/ax53-boards`. SquashFS supplies symlinks. The hotplug handler applies factory MAC offsets to separate calibration copies.
 
-Run the [NAND compilation block](../../guides/05-nand-installation.md#compile-the-nand-profile) in guide 05.
+The upload check and the final check before writing each reread both ART blocks. Neither relies on the copies in RAM. Missing, writable, misplaced, unreadable or structurally invalid ART fails validation. These checks cannot identify a valid calibration copied from another unit.
+
+**Migration.** The previous private validator required an exact ART digest in the incoming metadata. It rejects the common archive. The test unit used a one-time private package with that extra digest and the same kernel and SquashFS as the common build. The standard package carries the `runtime-art-v1` marker. Do not bypass the installed validator.
+
+## Build a sysupgrade package
+
+Follow [guide 05](../../guides/05-nand-installation.md#build-a-primary-slot-image) from a fresh build tree. It includes patch 0004 and the packaging commands in build order.
 
 ### Package the compiled images
 
-Run the following commands from the OpenWrt build root. Use a new private output directory on a Linux filesystem.
+The [packaging step](../../guides/05-nand-installation.md#package-the-compiled-images) produces `primary.ubi`, the versioned archive and `SHA256SUMS`. The archive name and `ax53.version` metadata come from the [version embedded in SquashFS](../README.md#ax53-nss-version). For example, `openwrt-ax53-v1-nss-v0.1.0-dev+0123abcd-sysupgrade.bin` identifies a development build.
 
-```sh
-python3 "$PORT/persistence/build-ubi.py" --sysupgrade "$ART" ../ax53-upgrade
-(cd ../ax53-upgrade && sha256sum -c SHA256SUMS)
-```
-
-| Output | Intended use |
-| --- | --- |
-| `primary.ubi` | Initial UBI contents with three dynamic volumes. Never upload this file to LuCI. |
-| `ax53-v1-sysupgrade.bin` | Later upgrades of a compatible installation on the same unit. |
-| `SHA256SUMS` | Local checksums of both files. |
-
-The [builder](../persistence/build-ubi.py) verifies the FIT, calibration and embedded upgrade scripts. It checks both UBI tables, compares the payloads with the archive and reads back the metadata. It runs offline. Neither package installs OpenWrt through TP-Link's web interface. Replacing the whole slot would discard the overlay and any provisioning volume.
-
-The patch produced the same platform and NAND scripts as the tested firmware. With the archived kernel and SquashFS, the builder reproduced both reference files byte for byte. A clean rebuild using the complete patch series and a boot of that exact output remain unverified.
+The [builder](../persistence/build-ubi.py) verifies the FIT, runtime board links, generic board database, version strings and embedded scripts. It checks both UBI tables, compares the payloads with the archive and reads back the metadata. It runs offline. A whole-slot replacement discards the overlay and any provisioning volume.
 
 ## Check compatibility
 
-On a compatible NAND installation, the following commands inspect the layout and validate a trusted local upload already in `/tmp`. The last command checks the package without starting an upgrade.
-
-```sh
-cat /sys/class/ubi/ubi0/mtd_num
-ubinfo -a
-sysupgrade -T /tmp/ax53-v1-sysupgrade.bin
-```
-
-Expect MTD11 and the volumes listed below. Stop on any error. A successful check alone cannot establish recovery after a failed write. Keep an independent [backup and recovery path](../../guides/02-backup-and-recovery.md).
+Use [guide 07](../../guides/07-sysupgrade.md) for identifying an installed system, saving settings, checking the SHA-256 and testing with LuCI or `sysupgrade -T`. Only the versioned sysupgrade archive belongs in LuCI. An accepted image can still fail during writing or startup.
 
 ## How the upgrade works
 
 The original TP-Link U-Boot continued to load the FIT from the primary slot. The experiment updated the active 42 MiB MTD partition named `rootfs` (MTD11 on this unit). It left the secondary TP-Link slot in place. There is no automatic rollback to the previous OpenWrt installation.
 
-1. **Package.** OpenWrt's [sysupgrade tar script](https://github.com/kuncy7/openwrt-nss-edma/blob/519cb93863b997c3e08ddaaa249fa5013d111fb6/scripts/sysupgrade-tar.sh) packaged the board identifier, FIT kernel and SquashFS root filesystem. The private build added SHA-256 digests of both payloads and the unit's ART partition to the firmware metadata. These checks detect mismatches. The package was unsigned.
-2. **Validation.** The AX53 handler checked the active partition, UBI layout, board, target, archive members, payload sizes and digests before accepting the upload. It repeated these checks before writing. A package with an incorrect ART digest passed the generic board match but received a non-forceable rejection from LuCI. `sysupgrade -T` returned 1.
+1. **Package.** OpenWrt's [sysupgrade tar script](https://github.com/kuncy7/openwrt-nss-edma/blob/519cb93863b997c3e08ddaaa249fa5013d111fb6/scripts/sysupgrade-tar.sh) packaged the board identifier, FIT kernel and SquashFS root filesystem. The builder adds SHA-256 digests of both payloads to the firmware metadata. These checks detect mismatches. The package was unsigned.
+2. **Validation.** The AX53 handler checked the active partition, UBI layout, board, target, archive members, payload sizes and digests before accepting the upload. It repeated these checks before writing. A package missing the calibration marker passed the generic board match but received a non-forceable rejection from LuCI. `sysupgrade -T` returned 1.
 3. **Write and restore.** OpenWrt switched to a RAM filesystem. The [NAND helper](https://github.com/kuncy7/openwrt-nss-edma/blob/519cb93863b997c3e08ddaaa249fa5013d111fb6/package/base-files/files/lib/upgrade/nand.sh#L313-L378) recreated the system volumes and wrote the payloads. Patch 0004 propagates failures from both `ubiupdatevol` calls. **Keep settings** restored the selected backup files into a fresh overlay. Files outside that backup can be lost.
 
 ## Why the volume count changes
 
 The test image starts with three dynamic volumes inside the [primary slot](../persistence/README.md#inside-the-primary-slot). The original U-Boot loaded the FIT from the dynamic `kernel` volume. The table shows allocations for the tested payloads in 124 KiB logical eraseblocks (LEBs).
 
-| Volume and ID | Initial installation | After either upgrade |
+| Volume and ID | Initial installation | After sysupgrade |
 | --- | ---: | ---: |
 | `kernel` (0) | 35 | 35 |
 | `rootfs` (1) | 80 | 80 |
@@ -71,12 +53,15 @@ The **running firmware** validates the layout before installing an image. It acc
 
 ## What we verified after reboot
 
-- **Firmware.** After each successful upgrade the mounted overlay UUID matched the new UUID in the UART log. The kernel and root filesystem matched the padded package payloads. SHA-256 checks matched all 16 other NAND ranges to the baseline, including U-Boot, its environment, ART and the secondary slot.
-- **Configuration.** Fresh backups matched all 34 original files byte for byte, including 14 UCI files. Both access points returned with the expected MAC addresses. The ath11k NSS offload flag was `1` and the core 0 high watermark was `4608`.
-- **Repeatability.** The second successful upgrade recreated volumes 0, 1 and 2. Volume 127 was still healthy and the log showed no attempt to recreate it. We did not compare its contents before and after the write. The active validator matched the copy in `/rom` with no overlay override. LuCI accepted the revised package again and `sysupgrade -T` returned 0.
+On 29 December 2026 one AX53 EU v1 running Linux 6.18.68 completed an SSH sysupgrade with settings retained after two earlier LuCI upgrades on the same base revision. The launch connection timed out during reboot. We verified the result independently over a new SSH session.
+
+- The active kernel and root filesystem matched the common archive payloads. SHA-256 checks matched all 16 NAND ranges outside MTD11 and the contents of volume 127 to their pre-upgrade references. No uncorrectable ECC errors were recorded.
+- All 34 backup files matched, including 14 UCI files. Preinit verified both board files at 6.54 seconds. The first ath11k probe occurred at 29.88 seconds. The board files matched the unit's ART backup. Both APs returned with their factory MAC offsets and NSS reported offload enabled with the high watermark at 4608.
+- The installed LuCI validation RPC and `sysupgrade -T` accepted the common archive. Both rejected a copy missing the calibration marker. We did not perform a second write with that archive.
+- A separate read-only RAM test verified both WPA2 associations and web access. Offline simulations rejected a missing ART device, incorrect geometry, writable ART, damaged headers, truncated blocks and checksum mismatches at both validation stages.
 
 ## Recovery limits
 
 For passive logging, disconnect the serial adapter's TX lead and keep its RX and ground connected.
 
-Both successful upgrades used the same base revision. Migration between different releases, upgrades without settings, and recovery after power loss during a write remain untested. An interrupted write to the active slot may require [UART and TFTP recovery](../../guides/02-backup-and-recovery.md). The [secondary boot test](../../guides/06-restoring-stock.md) established only that the vendor kernel reached early userspace.
+All successful upgrades used the same base revision. Migration between different releases, upgrades without settings, and recovery after power loss during a write remain untested. An interrupted write to the active slot may require [UART and TFTP recovery](../../guides/02-backup-and-recovery.md). The [secondary boot test](../../guides/06-restoring-stock.md) established only that the vendor kernel reached early userspace.

@@ -4,9 +4,19 @@
 
 **Goal:** test your private FIT over UART and TFTP. Earlier builds booted on one EU v1. We verified the updated UART mapping on a [separate diagnostic image](../nss/persistence/README.md#uart-receive-routing-after-boot). The exact guide 03 image still needs a hardware boot test.
 
+## Before powering on
+
+Have the FIT byte count and CRC32 from [guide 03](03-building-openwrt.md#identify-the-result) ready. Keep WAN disconnected. Use these three contexts in order.
+
+| Where | What to do | Success looks like |
+| --- | --- | --- |
+| Linux PC | Serve the private FIT from the build directory | `dnsmasq` stays in the foreground |
+| UART at `IPQ5018#` | Download, compare and boot the FIT | Exact byte count and CRC32, then two successful FIT integrity checks |
+| UART in OpenWrt | Verify RAM mode before configuring LAN or Wi-Fi | Correct board, no persistent overlay, LuCI recovery banner |
+
 ## Serve one file
 
-Keep the PC on the [isolated LAN4 connection](02-backup-and-recovery.md#connect-the-pc). Stop the backup receiver. For this step U-Boot downloads a file, so the PC needs a TFTP server with **read access**. Use a new directory containing only your own FIT under the name `ax53-ram.itb`. Never expose your backup directory.
+Keep the PC on the [isolated LAN4 connection](02-backup-and-recovery.md#connect-the-pc). Stop the backup receiver. If the PC firewall is active, check the [TFTP rules](02-backup-and-recovery.md#linux-firewall) before starting the server. For this step U-Boot downloads a file, so the PC needs a TFTP server with **read access**. Use a new directory containing only your own FIT under the name `ax53-ram.itb`. Never expose your backup directory.
 
 The Linux example uses `dnsmasq` (Debian package `dnsmasq-base`) and `setpriv` from util-linux. We verified a download with test data on an isolated Linux network. Run it from `ax53-build` in a dedicated terminal with UDP port 69 available. Replace `<HOST_IP>` with the same wired host address used for the backup. The server runs as your user with permission to bind privileged ports. It serves TFTP in the foreground with DNS disabled.
 
@@ -32,7 +42,18 @@ Leave the recovery buttons untouched. Button-triggered TFTP recovery can write t
 
 ## Load the FIT into memory
 
-At a fresh `IPQ5018#` prompt, repeat the [temporary network settings](02-backup-and-recovery.md#connect-the-pc), including `setenv autostart no`. Confirm that the PC responds to ping. Run one command at a time.
+Start the router and interrupt autoboot. If it is still at `IPQ5018#` after the backup, stay there. Reuse the [addresses from guide 02](02-backup-and-recovery.md#connect-the-pc). Run each line separately and check that the host responds before downloading.
+
+```text
+setenv ipaddr <UBOOT_IP>
+setenv serverip <HOST_IP>
+setenv netmask <NETMASK>
+setenv ethact eth1
+setenv autostart no
+ping ${serverip}
+```
+
+Only after a successful ping, run these two commands. U-Boot sets `filesize` after the transfer. Never reuse its previous value after a failed transfer.
 
 ```text
 tftpboot 0x44000000 ax53-ram.itb
@@ -62,13 +83,23 @@ Once Linux starts, the test profile uses **192.168.1.1/24** on LAN regardless of
 
 ```sh
 cat /tmp/sysinfo/board_name
+ubus call system board
+cat /proc/mtd 2>/dev/null
 cat /proc/mounts
 ip -br addr
 ```
 
-Expect `tplink,archer-ax53-v1` and an initramfs session. If a persistent UBIFS overlay is mounted, stop and identify what actually booted before changing any settings. Use `passwd` at the console after checking the mounts to set a temporary root password. Open LuCI at the LAN address shown for `br-lan`. The recovery banner is expected. **Do not use the firmware upgrade button.**
+Expect `tplink,archer-ax53-v1` and an initramfs session. The release description should contain the [AX53-NSS version](../nss/README.md#ax53-nss-version) from the build. Guide 03 disables NAND, so an absent or empty MTD list is expected here. If a persistent UBIFS overlay is mounted, stop and identify what actually booted before changing any settings. Use `passwd` at the console after checking the mounts to set a temporary root password. Open LuCI at the LAN address shown for `br-lan`. The recovery banner is expected. **Do not use the firmware upgrade button.**
 
-In **Network > Wireless**, set the country where the router is operating. Configure secured access points on LAN before enabling either radio. If the radio has no interface, use **Add**. Check the effective country for both PHYs and the actual channel widths.
+## Bring up both radios
+
+1. Open **Status > Overview**. Match the model and **Firmware Version** to the local build. The AX53-NSS suffix identifies this fork separately from the OpenWrt revision.
+2. Open **Network > Wireless**. On each radio choose **Edit** for an existing AP or **Add** if it has no interface. Set the correct country for your location.
+3. Select **Access Point**, attach it to **lan** and choose distinct test SSIDs. Under **Wireless Security**, choose WPA2-PSK with CCMP and a strong temporary key. Save before enabling the AP. Apply the changes.
+4. Start with a permitted non-DFS 5 GHz channel. Our indoor test in France used channel 1 at 20 MHz and channel 36 at 80 MHz. Automatic selection or 160 MHz can require a [radar check](troubleshooting.md#wireless-and-memory) before the SSID appears.
+5. Connect a client to each SSID and open the LuCI login page over Wi-Fi. An isolated link can report no Internet access. Disable cellular fallback for this check.
+
+Check the active APs and channel widths from the OpenWrt shell.
 
 ```sh
 iw reg get
@@ -79,7 +110,7 @@ grep MemAvailable /proc/meminfo
 grep -E 'oom_kill|allocstall' /proc/vmstat
 ```
 
-The two NSS values should be `1` and `4608` with both patches. These are configuration values. To check for traffic through NSS, compare these counters on the router before and during a TCP transfer.
+Look for two interfaces of type `AP` with the expected SSIDs. The two NSS values should be `1` and `4608` with both patches. These are configuration values. To check for traffic through NSS, compare these counters on the router before and during a TCP transfer.
 
 ```sh
 cat /sys/kernel/debug/ecm/ecm_nss_ipv4/tcp_accelerated_count

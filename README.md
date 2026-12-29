@@ -2,7 +2,9 @@
 
 This fork brings Qualcomm **Network SubSystem (NSS)** support to the Archer AX53 (EU) v1. It combines [Jick238's AX53 board support](https://github.com/Jick238/experimental-openwrt-archer-ax53) with [kuncy7's IPQ50xx NSS integration](https://github.com/kuncy7/openwrt-nss-edma). The goal is to evaluate Ethernet and Wi-Fi offload on the IPQ5018 with the RTL8367S switch and 256 MiB of RAM.
 
-[Guide index: UART, backup, building and booting OpenWrt](guides/README.md)
+[Start here](guides/README.md) · [Try OpenWrt in RAM](guides/01-hardware-and-uart.md) · [Update an installed system](guides/07-sysupgrade.md) · [Recovery](guides/06-restoring-stock.md)
+
+**First installation from TP-Link firmware is still experimental.** The public RAM test ends at reboot. The sysupgrade archive requires a compatible AX53-NSS installation on NAND.
 
 [Join the Discord server](https://discord.gg/dzy9uEprCu) to discuss the AX53 NSS port and share test results.
 
@@ -13,15 +15,15 @@ This fork brings Qualcomm **Network SubSystem (NSS)** support to the Archer AX53
 | AX53 with NSS | [kuncy7/openwrt-nss-edma at `519cb93`](https://github.com/kuncy7/openwrt-nss-edma/tree/519cb93863b997c3e08ddaaa249fa5013d111fb6) | [NSS patches](nss/patches/), [build configuration](nss/ax53.config) and [source notes](nss/README.md) |
 | Original AX53 port | [OpenWrt at `3ab5204`](https://github.com/openwrt/openwrt/tree/3ab520425b127d66617bfeb1e2805b4f20109f95) | [Original patches](patches/), [build script](scripts/apply-to-openwrt.sh) and [documentation](docs/) |
 
-Apply only the patches listed for your source tree. For a private NAND build, follow the [separate UBI build instructions](guides/05-nand-installation.md#build-a-private-primary-slot-image). The [hardware report](nss/persistence/README.md#factory-mac-and-uart-test-in-ram) describes what we verified in RAM.
+Apply only the patches listed for your source tree. For a NAND build, follow the [separate UBI build instructions](guides/05-nand-installation.md#build-a-primary-slot-image). The [hardware report](nss/persistence/README.md#factory-mac-and-uart-test-in-ram) describes what we verified in RAM.
 
 ## What this fork adds
 
 - **Board support for the NSS tree.** The AX53 profile connects the RTL8367S switch to GMAC1 over 2500BASE-X and keeps the Linux DSA driver. It configures four LAN ports and a separate WAN.
-- **Wi-Fi and calibration.** The build configuration enables ath11k NSS support for the two radios. The [calibration helper](nss/prepare-wifi.py) prepares their firmware files from the unit's own ART backup. Keep the backup and any image containing those files private.
+- **Wi-Fi and calibration.** The build configuration enables ath11k NSS support for the two radios. The [NAND profile](nss/sysupgrade/README.md#runtime-calibration) reads both radios from the local ART partition at boot. The TFTP profile still requires a private ART backup.
 - **Memory tuning.** An optional AX53-specific patch lowers the NSS-to-host high watermark on core 0 from 16336 to 4608. Its impact on available memory and burst throughput still needs a controlled comparison.
 - **[NAND persistence](nss/persistence/README.md).** The test unit boots from the primary slot with a writable UBIFS overlay. Readbacks matched the original TP-Link bootloader and secondary slot.
-- **[Sysupgrade](nss/sysupgrade/README.md).** Two LuCI upgrades on the same NSS revision retained all 34 backup files, including 14 UCI files. The optional NAND profile uses dynamic UBI volumes. The default profiles keep upgrades disabled.
+- **[Sysupgrade](nss/sysupgrade/README.md).** Two LuCI upgrades and an SSH transition on one unit retained all 34 backup files, including 14 UCI files. The [manual workflow](nss/sysupgrade/README.md#github-actions) targets a versioned sysupgrade package without device data. A hosted build remains unverified. The private RAM profile keeps upgrades disabled.
 
 ## NSS test status
 
@@ -47,7 +49,7 @@ The measurements compare development builds on a local bridge. Kernel versions, 
 
 A longer download on the early NSS build triggered three out-of-memory kills. This prompted the [AX53 buffer adjustment](nss/patches/0002-limit-ax53-v1-nss-buffers.patch). On a later build with the high watermark set to 4608, separate four-stream runs completed **90 seconds each** at **760 Mbit/s down** and **546 Mbit/s up**. Minimum sampled available memory was 11.4 MiB and 11.6 MiB respectively. We recorded no OOM kills or allocation stalls in those two runs. Long-term stability remains open.
 
-These results come from earlier development builds. We also verified LuCI access over LAN4 and brought up both radios. The current initramfs test image builds locally and passed kernel and device tree integrity checks. Hardware validation of that exact image is pending.
+These results come from earlier development builds. We also verified LuCI access over LAN4 and brought up both radios. An earlier local initramfs build passed kernel and device tree integrity checks. The versioned NAND build was checked offline. The exact versioned RAM build still needs a hardware test.
 
 ## Credits
 

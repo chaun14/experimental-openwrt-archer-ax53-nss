@@ -56,7 +56,11 @@ help bootm
 is_sec_boot_enabled
 ```
 
-The test unit reported U-Boot 2016.01, machine ID `0x08040000`, RAM starting at `0x40000000` and size `0x10000000`. Confirm that all three commands are available. The tested loader returned `secure boot fuse is not enabled`. If you cannot confirm that result, stop before attempting to boot the unsigned test image. Disable any automatic Space injection before testing unattended boots.
+The test unit reported U-Boot 2016.01, machine ID `0x08040000`, RAM starting at `0x40000000` and size `0x10000000`. Confirm that `tftpput`, `tftpboot` and `bootm` are all available. The tested loader returned `secure boot fuse is not enabled`. If you cannot confirm that result, stop before attempting to boot the unsigned test image. Disable any automatic Space injection before testing unattended boots.
+
+## Leave the console ready
+
+Keep the router at `IPQ5018#` for the backup. If it starts Linux, restart and interrupt the countdown again. A repeating Space sender can also stop the next normal boot. For passive monitoring, disconnect the bridge TX lead and leave its RX and ground connected. If you see stray input, stop before entering any more commands.
 
 ## References
 

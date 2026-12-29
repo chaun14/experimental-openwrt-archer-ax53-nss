@@ -1,39 +1,48 @@
-# Archer AX53 (EU) v1 guides
+# Archer AX53 (EU) v1 · NSS guides
 
-Start with the model and revision printed on the label. These guides cover the **EU v1 with IPQ5018, 256 MiB RAM and 128 MiB SPI NAND**. The AX53 v2 uses a different profile.
+Check the label **before downloading anything**. These guides cover the Archer AX53 **EU v1** with IPQ5018, 256 MiB RAM and 128 MiB SPI NAND. Stop for another revision or a different flash layout. The hardware results come from one unit.
 
-The guides assume a Linux host with a wired Ethernet interface. Start in a private directory on a case-sensitive filesystem with a path free of spaces.
+## Choose a starting point
+
+| What is running now? | What you can do |
+| --- | --- |
+| TP-Link firmware | Try OpenWrt temporarily. Follow [01](01-hardware-and-uart.md) → [02](02-backup-and-recovery.md) → [03](03-building-openwrt.md) → [04](04-booting-openwrt.md). A normal reboot ends the test. |
+| OpenWrt with a recovery or initramfs banner | [Check Wi-Fi and NSS](04-booting-openwrt.md#verify-the-running-system). Keep the firmware upgrade button untouched. Settings disappear at reboot. |
+| AX53-NSS already installed on NAND | Start with [07 · Updating an installed system](07-sysupgrade.md). Check the running validator before choosing an image. Some earlier builds block upgrades. |
+| No normal boot or uncertain firmware | Save the UART log and start with [06 · Recovery and stock firmware](06-restoring-stock.md). |
+| Building NAND images for development | [05 · Build the NAND images](05-nand-installation.md) covers offline packaging. There is no public first-install procedure from stock yet. |
+
+**There is no file here for the TP-Link web updater.** The current GitHub Actions workflow targets existing compatible NAND installations. It does not supply the RAM test image.
+
+## What you need for a first RAM boot
+
+- An isolated Ethernet link from a Linux PC to **LAN4**. Leave WAN and the other LAN ports unplugged. OpenWrt starts a DHCP server.
+- A compatible serial bridge, terminal and access to JP1. [01 · Hardware and UART](01-hardware-and-uart.md) covers orientation and signal levels.
+- A case-sensitive Linux filesystem, with a private working directory and no spaces in its path. Keep the backup outside the checkout. Internet access is needed for the build, not for the transfers.
+- Two terminals. Run Linux commands on the PC. Enter U-Boot commands one at a time at `IPQ5018#`. OpenWrt shell commands belong at the `root@OpenWrt` prompt. Never paste prompts or log lines.
 
 ```sh
 git clone https://github.com/chaun14/experimental-openwrt-archer-ax53-nss.git
 cd experimental-openwrt-archer-ax53-nss
 ```
 
-Run host commands from this repository root unless a step specifies another directory. Keep one terminal open for UART and a second for Linux commands. The [address table](02-backup-and-recovery.md#connect-the-pc) explains what to substitute in the network commands.
+Start host commands here unless a guide names another directory. Replace angle-bracket placeholders using the [address table](02-backup-and-recovery.md#connect-the-pc).
 
-## Using the NSS port
+| Step | Check before continuing |
+| --- | --- |
+| [01 · Hardware and UART](01-hardware-and-uart.md) | `version` responds at `IPQ5018#`. Seeing boot logs alone only proves reception. |
+| [02 · Backup](02-backup-and-recovery.md) | All eight transfers and ten file checksums pass. Keep two private copies. |
+| [03 · Build](03-building-openwrt.md) | One private initramfs FIT, its exact byte count and CRC32. |
+| [04 · Boot and test](04-booting-openwrt.md) | The transfer matches, both FIT hashes pass and OpenWrt starts in RAM. |
 
-| Guide | Outcome | Validation |
-| --- | --- | --- |
-| [01 · Hardware and UART](01-hardware-and-uart.md) | Reach an interactive U-Boot prompt | Tested on one EU v1 |
-| [02 · Backup and recovery checks](02-backup-and-recovery.md) | Save the NAND data and the unit's own ART calibration | Full 128 MiB capture verified on one EU v1 with the current receiver |
-| [03 · Building OpenWrt](03-building-openwrt.md) | Build a private NSS initramfs FIT | Local build, UART verified on a separate diagnostic image |
-| [04 · Booting OpenWrt](04-booting-openwrt.md) | Load the FIT over TFTP and check LAN, Wi-Fi and NSS | Earlier development images tested on hardware |
+## Which file goes where?
 
-**Stop after 04 to evaluate OpenWrt without installing it.** The current test profile disables NAND access. Keep the router isolated from other DHCP servers.
+| File | Destination |
+| --- | --- |
+| `ART.bin` and `AX53-NAND-128MiB.bin` | Private backup. Only the local RAM build needs `ART.bin`. Never upload either file to CI. |
+| `*initramfs*.itb` from guide 03 | TFTP into RAM as `ax53-ram.itb`. Contains this router's calibration. |
+| `primary.ubi` | Offline NAND image. Keep it out of LuCI and the RAM boot procedure. |
+| `openwrt-ax53-v1-nss-v<version>-sysupgrade.bin` | [Guide 07](07-sysupgrade.md) on a compatible installation. Verify it against the matching `SHA256SUMS`. |
+| LuCI backup `.tar.gz` | Saved configuration. Keep it private and separate from firmware files. |
 
-## Persistent firmware
-
-| Guide | Scope | Validation |
-| --- | --- | --- |
-| [05 · NAND installation](05-nand-installation.md) | Build and verify a private primary-slot UBI image offline | Primary-slot write, readback and first boot verified on one unit, no public installer |
-| [06 · Restoring stock](06-restoring-stock.md) | Returning from a test boot, secondary slot and recovery limits | Secondary boot reached early userspace, full restore untested |
-
-For a dynamic NAND layout and a private LuCI package, select the [optional sysupgrade profile](../nss/sysupgrade/README.md) before compiling in guide 05.
-
-## Quick links
-
-- [Troubleshooting by symptom](troubleshooting.md)
-- [AX53 NSS discussion on Discord](https://discord.gg/dzy9uEprCu)
-- [Backup tool and command-line options](scripts/README.md)
-- [NSS source notes](../nss/README.md) · [Hardware validation report](../nss/persistence/README.md) · [Project overview](../README.md)
+[Troubleshooting](troubleshooting.md) · [Backup receiver](scripts/README.md) · [Build versions](../nss/README.md#ax53-nss-version) · [Hardware results](../nss/persistence/README.md) · [Discord](https://discord.gg/dzy9uEprCu) · [Project overview](../README.md)

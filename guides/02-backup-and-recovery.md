@@ -2,7 +2,7 @@
 
 [Guide index](README.md) · [Previous: Hardware and UART](01-hardware-and-uart.md)
 
-**Goal:** keep a verified copy of the NAND data pages and extract this router's ART calibration before building an image. The backup omits out-of-band (OOB) bytes. Treat every output file as private.
+**Goal:** keep a verified copy of the NAND data pages and extract this router's ART calibration before the private RAM build. The backup omits out-of-band (OOB) bytes. Treat every output file as private.
 
 ## Check the flash layout
 
@@ -17,7 +17,7 @@ printenv fsbootargs
 printenv bootargs
 ```
 
-The tested unit reported a 128 MiB NAND, 2 KiB pages and 128 KiB eraseblocks. On this loader, `smeminfo` also attached UBI and printed a scan log before the partition table. All three `printenv` commands returned `not defined`. This is expected on that unit. Record any differences. Do not change the boot selector.
+The tested unit reported a 128 MiB NAND, 2 KiB pages, 64-byte OOB and 128 KiB eraseblocks. On this loader, `smeminfo` also attached UBI and printed a scan log before the partition table. All three `printenv` commands returned `not defined`. This is expected on that unit. Record any differences. Do not change the boot selector.
 
 | Partition | Start | Size |
 | --- | --- | --- |
@@ -40,6 +40,12 @@ Replace each placeholder, including the angle brackets, with the same value thro
 | `<NETMASK>` | Subnet mask shared by both devices, in dotted decimal notation. |
 | `<LAN_HOST_IP>` | Wired PC address after OpenWrt starts. Check it again before the optional iperf3 test. |
 
+### Linux firewall
+
+Keep the firewall enabled. On the isolated Ethernet interface, allow ping (ICMP echo requests) and inbound UDP port 69 from `<UBOOT_IP>` to `<HOST_IP>`. [TFTP](https://www.rfc-editor.org/rfc/rfc1350.html#section-4) uses a separate UDP port for the transfer, so allow replies to the PC's outgoing UDP traffic too. This applies to both backup and RAM boot. Remove temporary rules when finished.
+
+### Configure U-Boot networking
+
 Enter plain addresses without a prefix length. At the U-Boot prompt, run one line at a time. Repeat these temporary settings after a reset. Never save them to flash.
 
 ```text
@@ -57,9 +63,16 @@ The [OpenWrt LAN address](04-booting-openwrt.md#verify-the-running-system) takes
 
 ## Capture and verify
 
+| Stage | PC service | Direction |
+| --- | --- | --- |
+| Backup now | [Python receiver](scripts/README.md#receive-and-verify) | U-Boot uploads NAND chunks to the PC with `tftpput`. |
+| RAM boot later | [Read-only TFTP server](04-booting-openwrt.md#serve-one-file) | U-Boot downloads one FIT with `tftpboot`. |
+
+Reserve at least 400 MiB in the private parent directory. The receiver creates `../ax53-backup` itself. Do not reuse an old backup directory.
+
 Stop any TFTP server listening on the wired address, then start the [NAND receiver](scripts/README.md#receive-and-verify) on the same host.
 
-Follow the receiver's prompts at the U-Boot console. Each of the eight 16 MiB transfers must match the CRC32 calculated by U-Boot. Stop on any read error or skipped block. Do not paste a batch of commands.
+Leave the receiver running on the PC. Type each command it prints at `IPQ5018#` and enter the eight-digit CRC32 at the **PC** prompt. Each of the eight 16 MiB transfers must match the CRC32 calculated by U-Boot. Stop on any read error or skipped block. Do not paste a batch of commands.
 
 Verify the backup from the repository root before proceeding.
 

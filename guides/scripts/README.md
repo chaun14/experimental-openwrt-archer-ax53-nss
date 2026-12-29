@@ -6,7 +6,7 @@
 
 - This layout is specific to the tested Archer AX53 (EU) v1. Confirm a 128 MiB NAND, 128 KiB eraseblocks, 2 KiB pages and a 1 MiB ART partition at `0x004c0000` using `nand info`, `smeminfo` and the boot log.
 - Check `nand bad`. **Stop if any bad blocks are listed.** U-Boot can skip bad blocks during a read, which would invalidate the fixed offsets used here.
-- Use an isolated wired connection. TFTP has no authentication or encryption. The source IP filter alone cannot protect a backup. Allow UDP port 69 and TFTP transfer traffic on that link. The PC must be able to bind port 69.
+- Use an isolated wired connection. TFTP has no authentication or encryption. The source IP filter alone cannot protect a backup. Check the [Linux firewall rules](../02-backup-and-recovery.md#linux-firewall) on that link. The PC must be able to bind port 69.
 - Use a new directory outside the repository, under an existing private parent with at least 400 MiB free. Backups can contain credentials and device-specific keys.
 
 ## Receive and verify
@@ -30,7 +30,7 @@ The receiver accepts only the expected filename from the configured IP. It stops
 | --- | --- |
 | `nand0.bin` through `nand7.bin` | Verified chunks in ascending NAND address order |
 | `AX53-NAND-128MiB.bin` | Concatenated data pages without OOB bytes |
-| `ART.bin` | Local input for the [Wi-Fi calibration helper](../../nss/prepare-wifi.py) |
+| `ART.bin` | Private calibration backup for the [local RAM build](../03-building-openwrt.md#build-the-initramfs-profile). NAND builds read ART on the device. |
 | `SHA256SUMS` | Checksums for all ten files |
 
 Verify the manifest from inside the backup directory with `sha256sum -c SHA256SUMS`. CRC32 checks the transfer against RAM. The manifest lets you check the files later. Neither establishes that the backup can be restored. Keep a second private copy.

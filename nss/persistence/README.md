@@ -2,7 +2,7 @@
 
 **Tested on one EU v1, 29 December 2026.** The original TP-Link U-Boot loads OpenWrt NSS from the primary slot. Linux 6.18.68 mounts SquashFS and a writable UBIFS overlay. Two [LuCI sysupgrades](../sysupgrade/README.md) retained all 34 backup files, including 14 UCI configuration files.
 
-[Jick238's original port](../../docs/VALIDATION.md) demonstrated NAND boot with SquashFS and UBIFS on this board. This fork adapted the layout to the [IPQ50xx NSS source tree](../README.md#source-revisions). The installed development firmware uses dynamic UBI volumes. The [default build in guide 05](../../guides/05-nand-installation.md#build-a-private-primary-slot-image) uses fixed allocations and blocks upgrades. The [optional profile](../sysupgrade/README.md#build-a-private-package) builds the dynamic layout and a matching upgrade package. Both images contain calibration specific to one device and must stay private.
+[Jick238's original port](../../docs/VALIDATION.md) demonstrated NAND boot with SquashFS and UBIFS on this board. This fork adapted the layout to the [IPQ50xx NSS source tree](../README.md#source-revisions). [Guide 05](../../guides/05-nand-installation.md#build-a-primary-slot-image) builds the dynamic UBI layout and the matching [sysupgrade package](../sysupgrade/README.md#build-a-sysupgrade-package). The firmware reads [ART at boot](../sysupgrade/README.md#runtime-calibration).
 
 ## Storage layout
 
@@ -27,7 +27,7 @@ The device tree selects `ubi.mtd=rootfs` and `root=/dev/ubiblock0_1`. The first 
 | 2 | `rootfs_data` | 195 | UBIFS mounted at `/overlay` and combined with `/rom` at `/` |
 | 127 | `provisioning` | 2 | Optional storage created by OpenWrt on the first default upgrade |
 
-UBI reserved 20 of the 336 physical eraseblocks for bad-block replacement and used four internally. The 312 remaining blocks were allocated as shown. The overlay reported 19,252 KiB available after the latest upgrade. Payload sizes and available blocks determine the allocation on each installation.
+UBI reserved 20 of the 336 physical eraseblocks for bad-block replacement and used four internally. The 312 remaining blocks were allocated as shown. The overlay reported 19,024 KiB available after the runtime ART upgrade. Payload sizes and available blocks determine the allocation on each installation.
 
 ## What the readbacks established
 
@@ -39,17 +39,11 @@ UBI reserved 20 of the 336 physical eraseblocks for bad-block replacement and us
 
 The latest [upgrade checks](../sysupgrade/README.md#what-we-verified-after-reboot) confirmed a fresh overlay, restored settings, both access points and NSS offload. After reboot, `nss_offload` was `1` and the core 0 high watermark was `4608`.
 
-### Warm reboot test
-
-On the fixed-allocation NAND profile, all 14 UCI file hashes matched after a reboot over SSH. A marker written to the overlay also survived. Linux booted from MTD11 without operator input.
-
-### Cold boot test
-
-On that profile the same files matched after power removal and restoration. Both access points and the configured LAN address returned. A cold boot of the dynamic layout after sysupgrade remains untested.
+Two LuCI upgrades and the SSH transition retained all 34 backup files, including 14 UCI files. A cold boot after sysupgrade remains untested. See [guide 07](../../guides/07-sysupgrade.md#verify-the-reboot) for checks to repeat on another unit.
 
 ## UART receive routing after boot
 
-The stock U-Boot console accepted input. After the cold boot, Linux still sent console output through `ttyMSM0` at 115200 baud, but input from the serial bridge no longer reached `askfirst`. The console controller stayed at `0x078af000` throughout.
+The stock U-Boot console accepted input. During an earlier cold boot test, Linux still sent console output through `ttyMSM0` at 115200 baud, but input from the serial bridge no longer reached `askfirst`. The console controller stayed at `0x078af000` throughout.
 
 | Source | GPIO20 / GPIO21 | GPIO28 / GPIO29 |
 | --- | --- | --- |
@@ -62,7 +56,7 @@ Changing only GPIO20 back to GPIO mode at runtime restored interactive input. Th
 
 ## Factory MAC and UART test in RAM
 
-The [NAND profile](../../guides/05-nand-installation.md#build-a-private-primary-slot-image) built locally using cached tools and sources. To exercise its startup scripts without replacing the installed system, we also booted a private diagnostic initramfs. Its device tree marked all 17 ranges read-only and omitted the UBI root arguments. The ordinary guide 03 image disables NAND entirely.
+The [NAND profile](../../guides/05-nand-installation.md#build-a-primary-slot-image) built locally using cached tools and sources. To exercise its startup scripts without replacing the installed system, we also booted a private diagnostic initramfs. Its device tree marked all 17 ranges read-only and omitted the UBI root arguments. The ordinary guide 03 image disables NAND entirely.
 
 We compared the extracted network, preinit, ath11k hotplug, NSS buffer and upgrade scripts and both radio board files with the new SquashFS. They matched byte for byte. The diagnostic image used temporary network and login settings. Linux reported `initramfs`, all 17 MTD devices lacked the write flag and `tp_data` mounted read-only. UBIFS reported deferred recovery on this volume. It still exposed the factory address.
 
@@ -75,7 +69,7 @@ We compared the extracted network, preinit, ath11k hotplug, NSS buffer and upgra
 
 Both 128 KiB calibration copies passed their XOR checks. Compared with the ART backup, only the MAC, flag and checksum fields differed. Both radios initialized NSS, offload reported `1` and the core 0 high watermark was `4608`. We checked PHY addresses with the access points disabled. This run did not measure throughput or check the advertised BSSIDs.
 
-The installed firmware uses the same address offsets. After both upgrades, the Ethernet controller, WAN port and active AP addresses matched the expected values. The console accepted input on the NAND profile with the corrected UART mapping.
+The installed firmware uses the same address offsets. After both LuCI upgrades, the Ethernet controller, WAN port and active AP addresses matched the expected values. The console accepted input on the NAND profile with the corrected UART mapping.
 
 ## Open validation
 
