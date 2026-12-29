@@ -43,13 +43,27 @@ On an earlier build, `ttyMSM0` was active but the RX counter stayed at 2. Select
 | Quiet console after `bootm go` | Allow up to two minutes, then check LAN4 and the [OpenWrt LAN address and host settings](04-booting-openwrt.md#verify-the-running-system). The U-Boot address no longer applies. |
 | LuCI reports recovery mode | Expected for initramfs. Test settings disappear on reboot. Do not flash the FIT. |
 
+## First installation from TP-Link firmware
+
+Use the [stock installer](../nss/installer/README.md) only for the original TP-Link layout. If `sysupgrade -T` fails, stop and read the first error above `Image check failed`. Never force the upgrade or edit the receipt.
+
+| Symptom | Next check |
+| --- | --- |
+| The download has no `.itb` | The `ax53-eu-v1-nss-<commit>` artifact contains only the update and its checksum. For first installation, extract the complete [stock-install kit](../nss/sysupgrade/README.md#github-actions) from one run. For a RAM test with NAND disabled, use [guide 03](03-building-openwrt.md#build-the-initramfs-profile). |
+| TFTP succeeded but SSH times out | Connect the isolated PC to **LAN4** and leave WAN unplugged. The installer uses `192.168.1.1/24` with DHCP. Switch the PC to DHCP and remove any conflicting static address. On UART check `cat /sys/class/net/lan4/carrier` for `1` and `ip -4 addr show br-lan` for the router address. |
+| `wrong installer payload` | Run `sha256sum -c SHA256SUMS` in the extracted kit. Compare the `.bin` digest with `sha256sum /tmp/ax53.bin` on UART. The running installer pins the exact package from its own build. Check the original TFTP byte count and CRC32 against that kit's `TFTP.txt`. |
+| `invalid ART` | Check `dmesg` and the read-only `audit-ART` partition on MTD9. Stop if either calibration block fails verification. Never write to ART. |
+| `missing backup receipt` | On UART, `wc -c < /tmp/ax53-stock.sha256` should return `65`. If the file is missing or truncated, copy it again from this unit's verified stock backup. A RAM reboot clears `/tmp`. |
+| `require unattached factory MTD11 and matching stock backup` | Check any preceding receipt error first. MTD11 must be `ax53-stock` and unattached. On UART, `cat /sys/class/ubi/ubi*/mtd_num` must not list `11`. If TP-Link booted again, [take a fresh backup](02-backup-and-recovery.md) and regenerate the receipt while still in U-Boot. Do not detach, erase or resize volumes to pass this check. |
+
+An existing OpenWrt installation [fails this check](../nss/persistence/README.md#installation-checks) even with the original TP-Link receipt. For a compatible AX53-NSS installation, reboot into the installed system and follow [guide 07](07-sysupgrade.md).
+
 ## NAND and sysupgrade
 
 Use [guide 07](07-sysupgrade.md#identify-the-installed-firmware) to check the running system before retrying. Never force a rejected image.
 
 | Symptom | Next check |
 | --- | --- |
-| The workflow artifact has no `.itb` | Expected. The workflow produces a sysupgrade archive and its checksum. A temporary boot requires the [private RAM build](03-building-openwrt.md#build-the-initramfs-profile). |
 | `Expected a runtime board link` or `Missing or invalid AX53 build version` | Check the pinned sources, clean build directory and [NAND preparation step](05-nand-installation.md#compile-the-nand-profile). Repackaging an old root filesystem cannot add the missing files. |
 | `unexpected active NAND layout` | Compare `ubinfo -a` and `/proc/cmdline` with the [primary slot](../nss/persistence/README.md#inside-the-primary-slot). Three volumes are valid. A fourth must be the expected `provisioning` volume. Do not remove or resize volumes. |
 | `missing or invalid read-only ART` | Record `cat /proc/mtd`, `cat /sys/class/mtd/mtd9/flags` and `dmesg` errors privately. The validator expects read-only `audit-ART` and two valid calibration blocks. Stop without writing to ART. |

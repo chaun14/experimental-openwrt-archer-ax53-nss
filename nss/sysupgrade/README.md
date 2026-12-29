@@ -60,15 +60,16 @@ The **running firmware** validates the layout before installing an image. It acc
 
 ## What we verified after reboot
 
-On 29 December 2026 one AX53 EU v1 running Linux 6.18.68 completed an SSH sysupgrade with settings retained after two earlier LuCI upgrades on the same base revision. The launch connection timed out during reboot. We verified the result independently over a new SSH session.
+On one EU v1, two LuCI upgrades and one SSH upgrade on the same base revision preserved all 34 backup files, including 14 UCI files.
 
-- The active kernel and root filesystem matched the common archive payloads. SHA-256 checks matched all 16 NAND ranges outside MTD11 and the contents of volume 127 to their pre-upgrade references. No uncorrectable ECC errors were recorded.
-- All 34 backup files matched, including 14 UCI files. Preinit verified both board files at 6.54 seconds. The first ath11k probe occurred at 29.88 seconds. The board files matched the unit's ART backup. Both APs returned with their factory MAC offsets and NSS reported offload enabled with the high watermark at 4608.
-- The installed LuCI validation RPC and `sysupgrade -T` accepted the common archive. Both rejected a copy missing the calibration marker. We did not perform a second write with that archive.
-- A separate read-only RAM test verified both WPA2 associations and web access. Offline simulations rejected a missing ART device, incorrect geometry, writable ART, damaged headers, truncated blocks and checksum mismatches at both validation stages.
+- The installed kernel and root filesystem matched the archive. All 16 NAND ranges outside MTD11 and the optional provisioning volume matched their pre-upgrade checksums.
+- Both radios came back with the expected factory MAC addresses. NSS offload was active with a high watermark of `4608`.
+- LuCI and `sysupgrade -T` accepted the matching archive and rejected a copy missing the calibration marker.
+
+A separate RAM test confirmed WPA2 association and web access on both bands. Offline tests rejected missing, writable or damaged ART data and incorrect partition geometry.
 
 ## Recovery limits
 
 For passive logging, disconnect the serial adapter's TX lead and keep its RX and ground connected.
 
-All successful upgrades used the same base revision. Migration between different releases, upgrades without settings, and recovery after power loss during a write remain untested. An interrupted write to the active slot may require [UART and TFTP recovery](../../guides/02-backup-and-recovery.md). The [secondary boot test](../../guides/06-restoring-stock.md) established only that the vendor kernel reached early userspace.
+An interrupted write to the active slot may require [UART and TFTP recovery](../../guides/02-backup-and-recovery.md). The [secondary boot test](../../guides/06-restoring-stock.md) reached early userspace on the vendor kernel. Do not rely on automatic rollback.

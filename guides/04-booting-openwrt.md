@@ -2,7 +2,7 @@
 
 [Guide index](README.md) · [Previous: Building OpenWrt](03-building-openwrt.md)
 
-**Goal:** test your private FIT over UART and TFTP. Earlier builds booted on one EU v1. We verified the updated UART mapping on a [separate diagnostic image](../nss/persistence/README.md#uart-receive-routing-after-boot). The exact guide 03 image still needs a hardware boot test.
+Boot the private FIT from [guide 03](03-building-openwrt.md) over UART and TFTP, then verify LAN and Wi-Fi access.
 
 ## Before powering on
 

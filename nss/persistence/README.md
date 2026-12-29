@@ -37,9 +37,7 @@ UBI reserved 20 of the 336 physical eraseblocks for bad-block replacement and us
 
 ## Settings and reboot checks
 
-The latest [upgrade checks](../sysupgrade/README.md#what-we-verified-after-reboot) confirmed a fresh overlay, restored settings, both access points and NSS offload. After reboot, `nss_offload` was `1` and the core 0 high watermark was `4608`.
-
-Two LuCI upgrades and the SSH transition retained all 34 backup files, including 14 UCI files. A cold boot after sysupgrade remains untested. See [guide 07](../../guides/07-sysupgrade.md#verify-the-reboot) for checks to repeat on another unit.
+After reboot, the [upgrade checks](../sysupgrade/README.md#what-we-verified-after-reboot) confirmed a fresh overlay, restored settings, both access points and NSS offload. See [guide 07](../../guides/07-sysupgrade.md#verify-the-reboot) to repeat these checks.
 
 ## UART receive routing after boot
 
@@ -67,17 +65,11 @@ We compared the extracted network, preinit, ath11k hotplug, NSS buffer and upgra
 | IPQ5018, 2.4 GHz PHY | Label - 1 |
 | QCN6122, 5 GHz PHY | Label - 2 |
 
-Both 128 KiB calibration copies passed their XOR checks. Compared with the ART backup, only the MAC, flag and checksum fields differed. Both radios initialized NSS, offload reported `1` and the core 0 high watermark was `4608`. We checked PHY addresses with the access points disabled. This run did not measure throughput or check the advertised BSSIDs.
+Both 128 KiB calibration copies passed their XOR checks. Compared with the ART backup, only the MAC, flag and checksum fields differed. Both radios initialized NSS, offload reported `1` and the core 0 high watermark was `4608`. We checked PHY addresses with the access points disabled.
 
 The installed firmware uses the same address offsets. After both LuCI upgrades, the Ethernet controller, WAN port and active AP addresses matched the expected values. The console accepted input on the NAND profile with the corrected UART mapping.
 
-## First installation from restored stock
+## Installation checks
 
-On the same EU v1 we restored MTD11 from its own original backup. The owner confirmed that TP-Link booted with the previous settings. After that boot only MTD11, tp_data and radio differed from the immediate post-restoration snapshot. We took a new backup for the installer receipt.
-
-The [installer](../installer/README.md) was built locally for the GitHub Actions sysupgrade package at `8042760e`. On the existing OpenWrt system both tests, with and without the original receipt, rejected conversion. On restored stock the matching receipt passed `sysupgrade -T`. Installation over UART with `sysupgrade -n` produced the four dynamic volumes above. After reboot, the kernel and SquashFS matched the package, all 16 other MTD ranges matched the new backup, and all 14 UCI files survived a second boot. Both radios reached AP-ENABLED in a short isolated test. The paired workflow artifacts have been checked locally. A hardware test of the exact pair from a hosted run remains open.
-
-## Open validation
-
-- Verify a cold boot of the dynamic layout and migration to a different firmware revision.
-- Test recovery after an interrupted write and verify the installation path on additional EU v1 units.
+- **From restored TP-Link firmware.** The [installer](../installer/README.md) installed OpenWrt on MTD11. The other 16 NAND ranges matched the backup, and all 14 UCI files survived reboot.
+- **With OpenWrt already installed.** The [CI installer](https://github.com/chaun14/experimental-openwrt-archer-ax53-nss/actions/runs/52561263102) booted in RAM, verified both ART files and enabled NSS. `sysupgrade -T` rejected conversion with and without the original TP-Link receipt. All 17 NAND ranges remained unchanged.

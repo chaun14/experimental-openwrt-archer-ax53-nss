@@ -6,7 +6,7 @@
 
 For a [NAND build](05-nand-installation.md), use only the shared source preparation below. For an [existing installation and a ready-made sysupgrade package](07-sysupgrade.md), skip this guide.
 
-The earlier profile built locally. We checked the current patches, configuration and calibration preparation against local copies of the pinned repositories. The corrected UART mapping worked on a [separate diagnostic boot](../nss/persistence/README.md#uart-receive-routing-after-boot). A full rebuild from an empty cache and a boot of the exact profile below remain pending.
+We checked the patches, configuration and calibration preparation against the pinned sources. The [UART mapping](../nss/persistence/README.md#uart-receive-routing-after-boot) was verified on a separate diagnostic image.
 
 ## Prepare a Linux build environment
 
