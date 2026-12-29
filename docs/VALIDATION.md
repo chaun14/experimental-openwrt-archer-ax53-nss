@@ -1,17 +1,14 @@
-# Integrated stability validation
+# AX53-NSS hardware tests
 
-## Source and build
+Results from one Archer AX53 (EU) v1. The Wi-Fi tests used a bridged access point and a wired Gigabit host.
 
-The published series was checked against the pinned OpenWrt Git index, then all 20 resulting files were compared byte-for-byte with the build source. This validates patch application and source reproduction, not hardware behavior on another board.
+| Test | Result |
+| --- | --- |
+| [First installation](../nss/persistence/README.md#installation-checks) | A locally built installer converted restored TP-Link firmware using the CI sysupgrade package. All 16 NAND ranges outside MTD11 matched the backup. |
+| [CI installer](../nss/persistence/README.md#installation-checks) | The installer booted in RAM and rejected an existing OpenWrt installation with and without the original receipt. All 17 NAND ranges were unchanged. |
+| [Updates](../nss/sysupgrade/README.md#what-we-verified-after-reboot) | Two LuCI upgrades and one SSH upgrade preserved all 34 backup files, including 14 UCI files. |
+| [UART](../nss/persistence/README.md#uart-receive-routing-after-boot) | The serial console accepted commands in U-Boot and OpenWrt. |
+| [Wi-Fi](../nss/sysupgrade/README.md#what-we-verified-after-reboot) | Both radios loaded calibration from ART. A client associated over WPA2 and reached LuCI on each band. |
+| [Throughput](../README.md#local-wi-fi-throughput) | One TCP download stream reached 698 Mbit/s on the NSS build and 451 Mbit/s on the tuned build without NSS. |
 
-Before the device update, kernel/mac80211 prepare and targeted compilation succeeded. Final kernel changes and the wireless stack replayed with zero fuzz. GCC 14.4 analysis covered six kernel translation units. An analysis-only rproc ownership model detected an old clock-error-path leak and did not report that defect after the lifetime fix. No diagnostic is not a proof of universal memory safety; runtime fault injection remains outstanding. Some wireless diagnostics also existed in the baseline; unsuccessful cppcheck parsing was not counted as a clean result.
-
-The complete NAND-only firmware built successfully. FIT hashes/load/entry/configuration, DTS enablement, calibration presence and packaging checks passed. A rejected intermediate initramfs-contaminated kernel was never deployed. An ELF dependency scan found no missing libraries across 182 image executables/libraries; it is not a complete ABI or runtime test.
-
-## Device observations
-
-On one AX53 EU v1, a device-specific NAND update was followed by failsafe configuration recovery and a successful ordinary cold boot. Kernel/rootfs readbacks and five driver-module hashes matched the prepared image; ART and boot environment readbacks were unchanged. Both APs, HE client rates, LuCI, DNS and Internet probes were observed. Remote monitoring receipt was verified.
-
-The follow-up reached about 25.5 hours uptime. OOM/allocstall and sampled Ethernet FCS/symbol errors were zero. Software drops, PAUSE, ingress policy discards and radio RX errors were nonzero and retained for investigation. Warm reboot from the new kernel, long-term roaming, controlled throughput and comparison with original buffer sizes were not validated.
-
-These results do not justify a generic installation command or a production-ready release.
+[Known issues](KNOWN-ISSUES.md) · [Original port validation by Jick238](https://github.com/Jick238/experimental-openwrt-archer-ax53/blob/7596eacce7f39443e21074bcb11194bafe743087/docs/VALIDATION.md)

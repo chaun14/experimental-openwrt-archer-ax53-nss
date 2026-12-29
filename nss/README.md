@@ -1,6 +1,6 @@
 # AX53 v1 NSS source notes
 
-This variant reuses the board mapping and calibration findings from the [original AX53 port](../docs/HARDWARE.md). The private test profile builds an initramfs FIT (`config@mp02.1`) for the original TP-Link U-Boot. This profile disables the Linux NAND controller and sysupgrade. It uses standard router defaults with a separate WAN and LAN DHCP service. Test on an isolated network.
+The NSS profiles use the [AX53 board mapping and calibration offsets](../docs/HARDWARE.md) established by [Jick238](https://github.com/Jick238/experimental-openwrt-archer-ax53/blob/7596eacce7f39443e21074bcb11194bafe743087/docs/HARDWARE.md). The private test profile builds an initramfs FIT (`config@mp02.1`) for the original TP-Link U-Boot. This profile disables the Linux NAND controller and sysupgrade. It uses standard router defaults with a separate WAN and LAN DHCP service. Test on an isolated network.
 
 The [NAND persistence report](persistence/README.md) covers the boot selector, UBI volume layout and readback results. The [offline NAND build](../guides/05-nand-installation.md#build-a-primary-slot-image) adds [0003](persistence/0003-ax53-v1-nand.patch) in a separate tree. This patch enables NAND access and factory MAC handling. Apply [sysupgrade patch 0004](sysupgrade/README.md) after 0003 for the dynamic NAND layout. Keep both patches out of the TFTP test build.
 
@@ -8,7 +8,7 @@ The [stock installer](installer/README.md) is a third profile. [Patch 0005](inst
 
 ## AX53-NSS version
 
-[VERSION](VERSION) holds the next planned version. The Wi-Fi preparation step stamps the OpenWrt display templates for both RAM and NAND builds. LuCI shows the label under **Status ? Overview ? Firmware Version**. SSH and UART show it in the login banner. Run `ubus call system board` to see the release description.
+[VERSION](VERSION) holds the next planned version. The Wi-Fi preparation step stamps the OpenWrt display templates for both RAM and NAND builds. LuCI shows the label under **Status > Overview > Firmware Version**. SSH and UART show it in the login banner. Run `ubus call system board` to see the release description.
 
 - A development build shows `AX53-NSS v0.1.0-dev+0123abcd`, with the first eight characters of this fork's commit.
 - Changes under `nss/` or to the build workflow append `.dirty`. A source archive without Git metadata uses `-dev+local`.
@@ -34,6 +34,6 @@ The upstream revision still identifies the pinned OpenWrt source. The [sysupgrad
 
 ## Compatibility and validation
 
-The [original stability patch](../patches/0002-ax53-integrated-stability.patch) targets a different OpenWrt revision. The NSS tree already includes the ath11k wake CE fix and uses different memory profiles and Q6 drivers. The Realtek and UNIPHY changes still need review before porting.
+Apply only the patches listed for the selected profile. The [original stability patch](https://github.com/Jick238/experimental-openwrt-archer-ax53/blob/7596eacce7f39443e21074bcb11194bafe743087/patches/0002-ax53-integrated-stability.patch) targets a different OpenWrt revision.
 
-The local FIT passed kernel and device tree hash checks. Earlier hardware results are summarized in the [NSS test status](../README.md#nss-test-status). The [current test unit](persistence/README.md#inside-the-primary-slot) uses dynamic UBI volumes. Two LuCI upgrades and a later SSH transition retained all 34 backup files on that development build. See [guide 07](../guides/07-sysupgrade.md) for the procedure. Long-term stability and routed WAN performance remain open.
+See [hardware test results](../docs/VALIDATION.md) and [known issues](../docs/KNOWN-ISSUES.md).

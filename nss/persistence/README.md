@@ -2,7 +2,7 @@
 
 **Tested on one EU v1, 29 December 2026.** The original TP-Link U-Boot loads OpenWrt NSS from the primary slot. Linux 6.18.68 mounts SquashFS and a writable UBIFS overlay. Two [LuCI sysupgrades](../sysupgrade/README.md) retained all 34 backup files, including 14 UCI configuration files.
 
-[Jick238's original port](../../docs/VALIDATION.md) demonstrated NAND boot with SquashFS and UBIFS on this board. This fork adapted the layout to the [IPQ50xx NSS source tree](../README.md#source-revisions). [Guide 05](../../guides/05-nand-installation.md#build-a-primary-slot-image) builds the dynamic UBI layout and the matching [sysupgrade package](../sysupgrade/README.md#build-a-sysupgrade-package). The firmware reads [ART at boot](../sysupgrade/README.md#runtime-calibration).
+[Jick238's original port](https://github.com/Jick238/experimental-openwrt-archer-ax53/blob/7596eacce7f39443e21074bcb11194bafe743087/docs/VALIDATION.md) demonstrated NAND boot with SquashFS and UBIFS on this board. This fork adapted the layout to the [IPQ50xx NSS source tree](../README.md#source-revisions). [Guide 05](../../guides/05-nand-installation.md#build-a-primary-slot-image) builds the dynamic UBI layout and the matching [sysupgrade package](../sysupgrade/README.md#build-a-sysupgrade-package). The firmware reads [ART at boot](../sysupgrade/README.md#runtime-calibration).
 
 ## Storage layout
 

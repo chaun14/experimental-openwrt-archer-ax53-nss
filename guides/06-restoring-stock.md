@@ -46,6 +46,6 @@ Do not upload the 128 MiB data-only backup to LuCI or a vendor updater. Do not w
 ## References
 
 - [Secondary boot and changed ranges](../nss/persistence/README.md#what-the-readbacks-established)
-- [Installation checks](../nss/persistence/README.md#installation-checks) and [original installation boundaries](../README.md#installation-boundaries)
+- [Installation checks](../nss/persistence/README.md#installation-checks) and [recovery limits](../nss/sysupgrade/README.md#recovery-limits)
 
 [Return to the guide index](README.md) · [Troubleshooting](troubleshooting.md)

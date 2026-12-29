@@ -26,7 +26,7 @@ working-directory/
 
 ## Prepare the pinned source and feeds
 
-Run the following block in a fresh Bash shell at the fork root. For guide 05 only, change `BUILD=ax53-build` to `BUILD=ax53-nand-build` before running it. Stop at the first error. The patches in `nss/patches/` are for the NSS tree. The top-level `patches/` directory and `scripts/apply-to-openwrt.sh` belong to the separate original port. Do not mix the series.
+Run the following block in a fresh Bash shell at the fork root. For guide 05 only, change `BUILD=ax53-build` to `BUILD=ax53-nand-build` before running it. Stop at the first error. Use the [NSS patch series](../nss/README.md#what-the-fork-adds) with the pinned sources below.
 
 ```sh
 set -eu

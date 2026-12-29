@@ -111,7 +111,7 @@ Expect MTD11, `rootfs_data`, read-only SquashFS and writable UBIFS on the tested
 
 - [NSS storage layout, readbacks and reboot tests](../nss/persistence/README.md)
 - [LuCI sysupgrade tests and optional provisioning volume](../nss/sysupgrade/README.md)
-- [Jick238's original validation](../docs/VALIDATION.md) · [AX53 hardware discussion](https://github.com/Jick238/experimental-openwrt-archer-ax53/issues/2)
+- [AX53-NSS test results](../docs/VALIDATION.md) · [AX53 hardware discussion](https://github.com/Jick238/experimental-openwrt-archer-ax53/issues/2)
 - [Linux kernel documentation on UBI and UBIFS](https://www.kernel.org/doc/html/latest/filesystems/ubifs.html)
 
 [06 · Recovery and stock firmware](06-restoring-stock.md) · [07 · Updating an installed system](07-sysupgrade.md)

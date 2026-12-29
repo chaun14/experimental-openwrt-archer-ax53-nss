@@ -1,32 +1,38 @@
-# Hardware findings
+# Archer AX53 (EU) v1 hardware
+
+The tested board uses an IPQ5018, 256 MiB of RAM and 128 MiB of SPI NAND. The [NSS board patch](../nss/patches/0001-ipq50xx-add-archer-ax53-v1-initramfs.patch) builds on [Jick238's hardware findings](https://github.com/Jick238/experimental-openwrt-archer-ax53/blob/7596eacce7f39443e21074bcb11194bafe743087/docs/HARDWARE.md). These notes apply to the EU v1.
 
 ## Ethernet
 
-RTL8367S is detected by the realtek/rtl8365mb DSA driver at MDIO1 address 0x1d. Switch CPU port 6 connects to gmac1 through 2500base-x / HSGMII. MDIO pins: GPIO36 MDC, GPIO37 MDIO. No unverified GPIO39 reset is asserted. Physical LAN numbering still needs a jack-by-jack check.
+The `rtl8365mb` DSA driver detects the RTL8367S on MDIO1 at address `0x1d`. GPIO36 carries MDC and GPIO37 carries MDIO. Switch port 6 connects internally to GMAC1 over 2500BASE-X. All five external Ethernet ports are Gigabit.
+
+Use **LAN4** for the [backup](../guides/02-backup-and-recovery.md#connect-the-pc) and TFTP boot. OpenWrt bridges LAN1 through LAN4 by default and keeps WAN separate.
 
 ## Native calibration
 
-The original vendor `art_backup.tgz` contains ART.bin (1 MiB) and ART.md5. Extracted ART.bin matched the raw AX53 `0:art` MTD backup byte for byte. Partition capitalization differs between documentation and the live SMEM label.
+The 1 MiB ART partition contains calibration data specific to each router. The [installer and installed firmware](../nss/sysupgrade/README.md#runtime-calibration) read it from read-only MTD9 (`audit-ART`) at boot. The [private RAM build](../guides/03-building-openwrt.md) embeds the same data from the owner's `ART.bin`. Keep that image and the backup private.
 
 | Radio | ART offset | Extracted size | Tested firmware directory / filenames |
 | --- | --- | --- | --- |
 | IPQ5018 2.4 GHz | 0x1000 | 0x20000 (131072 bytes) | ath11k/IPQ5018/hw1.0/board.bin and cal-ahb-c000000.wifi.bin |
 | QCN6102 family 5 GHz | 0x26800 | 0x20000 (131072 bytes) | ath11k/QCN6122/hw1.0/board.bin and cal-ahb-b00a040.wifi.bin |
 
-Both windows begin with bytes 01 00 04 04; XOR of little-endian 16-bit words over each whole 0x20000-byte window is 0xffff. This is structural evidence, not a complete reverse engineering of the EEPROM format. Both radios subsequently probed and broadcast using these native files. Raw calibration is not published.
+The [ART reader](../nss/persistence/ax53-art.sh) checks the `01 00 04 04` header and a 16-bit little-endian XOR of `0xffff` for each block. It prepares the board files in RAM. See the [factory MAC offsets](../nss/persistence/README.md#factory-mac-and-uart-test-in-ram).
 
-The usual ath11k_remove_regdomain helper would make no change to these exact candidates: offset 0x34 is already zero and the helper only clears matching copies. This does not prove all regulatory fields have been decoded.
+## Q6 and radio firmware
 
-## Q6 / firmware
-
-Enable q6v5_wcss, wifi (PD1) and wifi1 (PD2); wifi2 stays disabled. Q6 boot-args: `<1 4 3 15 0 0 2 4 2 27 0 0>`. Both radios use memory mode 2. BDF addresses: 0x4c400000 and 0x4d100000. External M3 dump address: 0x4df00000.
-
-Firmware tested: WLAN.HK.2.7.0.1-01744-QCAHKSWPL_SILICONZ-1 from OpenWrt ath11k-firmware-ipq5018-qcn6122. Exact external silicon SKU has not been independently decoded from live QMI identifiers.
+The board profile enables `q6v5_wcss`, `wifi` (PD1) and `wifi1` (PD2), with firmware memory mode 2 on both radios. It preserves the vendor Q6 boot arguments `<1 4 3 15 0 0 2 4 2 27 0 0>`. The external radio uses the QCN6122-compatible files from `ath11k-firmware-ipq5018-qcn6122`.
 
 ## Boot observations
 
-The tested U-Boot required staged `bootm start`, `loados`, `ramdisk`, `fdt`, `prep`, `go`. A simple bootm invocation did not produce the same result; root cause is unresolved.
+The original U-Boot accepts the FIT configuration `config@mp02.1` using staged `bootm` commands. Follow the [stock installer](../nss/installer/README.md) for first installation or [guide 04](../guides/04-booting-openwrt.md) for the private RAM image.
 
-TFTP required explicit Ethernet initialization in the inspected vendor bootloader. A hard-coded Thumb entry point was guarded against the exact inspected bootloader bytes. It is deliberately not offered as a universal boot command.
+The [UART console](../guides/01-hardware-and-uart.md) runs at 115200 8N1. The NSS device tree selects `blsp0_uart1` on GPIO28/29 so [interactive input works after Linux starts](../nss/persistence/README.md#uart-receive-routing-after-boot).
 
-NAND boot from rootfs/mtd11 with SquashFS and UBIFS overlay succeeded. Stock rootfs_1 was kept, but byte identity of that slot after boot activity was not proven. Cold boot with the Wi-Fi-enabled kernel succeeded; some warm reboots did not return to management.
+For the NAND layout, see the [primary and secondary slots](../nss/persistence/README.md#storage-layout).
+
+## References
+
+- [OpenWrt AX53 EU v1 device notes](https://openwrt.org/inbox/toh/tp-link/archer_ax53_eu_1.0) and [AX53 development discussion](https://forum.openwrt.org/t/add-support-for-tp-link-ax53/190809)
+- [Samuzora's UART photos](https://samuzora.com/posts/ax53/archer-ax53)
+- [defencore's AX53 work](https://github.com/defencore/openwrt_tp-link_archer_ax53_eu_1.0) and [kuncy7's AX55 port](https://github.com/kuncy7/openwrt-ax55-v1)
