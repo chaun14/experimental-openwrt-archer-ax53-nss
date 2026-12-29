@@ -1,10 +1,17 @@
 # Sysupgrade on the Archer AX53 (EU) v1 with NSS
 
-**Experimental NAND profile for the EU v1.** Build once without an ART input. Each router supplies its own calibration at boot. Only an installed firmware with compatible upgrade hooks can accept the package. The [TFTP test image](../../guides/04-booting-openwrt.md) blocks upgrades. Never force a rejected image.
+**Experimental NAND profile for the EU v1.** Build once without an ART input. Each router supplies its own calibration at boot. The same package works with the matching stock installer and with compatible installed upgrade hooks. The [TFTP test image](../../guides/04-booting-openwrt.md) blocks upgrades. Never force a rejected image.
 
 ## GitHub Actions
 
-Run **Build Archer AX53 EU v1 sysupgrade** manually under **Actions** once the [workflow](../../.github/workflows/build-ax53.yml) is on the default branch. The workflow pins the source and feed revisions, applies patches 0001 through 0004 and checks the package. Its artifact contains only `openwrt-ax53-v1-nss-v<version>-sysupgrade.bin` and `SHA256SUMS`. The artifact name includes the source commit. A hosted run remains unverified. It publishes no release and includes no initramfs. Keep a verified backup for recovery. Never send ART or a full NAND dump to CI.
+Open [Build Archer AX53 EU v1 firmware](https://github.com/chaun14/experimental-openwrt-archer-ax53-nss/actions/workflows/build-ax53.yml). Select a successful run for the intended commit. Maintainers can start a build with **Run workflow**. Download the artifact for your starting point and extract it before checking its manifest.
+
+| Starting point | Artifact | Contents |
+| --- | --- | --- |
+| Compatible AX53-NSS installation | `ax53-eu-v1-nss-<commit>` | Versioned sysupgrade package and `SHA256SUMS`. Follow [guide 07](../../guides/07-sysupgrade.md). |
+| Original TP-Link firmware | `ax53-eu-v1-stock-install-<commit>` | [First-install instructions](../installer/README.md), `ax53-install.itb`, matching sysupgrade package, `stock-receipt.py`, `TFTP.txt` and `SHA256SUMS`. |
+
+The first pass produces the sysupgrade package. The second pass pins its SHA-256 inside the installer and reuses the toolchain. Even two builds from the same commit can have different hashes. Use the complete kit from one run. The job summary lists the TFTP byte count, CRC32 and SHA-256 values. Artifacts expire after seven days. The workflow does not publish releases. Keep backups, receipts and ART on the local PC.
 
 ## Runtime calibration
 

@@ -1,0 +1,217 @@
+diff --git a/target/linux/qualcommax/dts/ipq5018-archer-ax53-v1.dts b/target/linux/qualcommax/dts/ipq5018-archer-ax53-v1.dts
+--- a/target/linux/qualcommax/dts/ipq5018-archer-ax53-v1.dts
++++ b/target/linux/qualcommax/dts/ipq5018-archer-ax53-v1.dts
+@@ -25,7 +25,7 @@
+ 	};
+ 
+ 	chosen {
+-		bootargs-override = "ubi.mtd=rootfs root=/dev/ubiblock0_1 rootfstype=squashfs rootwait coherent_pool=512K";
++		bootargs-override = "coherent_pool=512K ax53_install=1";
+ 		stdout-path = "serial0:115200n8";
+ 	};
+ 
+@@ -219,7 +219,7 @@
+ 				read-only;
+ 			};
+ 			partition@640000 {
+-				label = "rootfs";
++				label = "ax53-stock";
+ 				reg = <0x00640000 0x02a00000>;
+ 			};
+ 			partition@3040000 {
+diff --git a/package/base-files/files/lib/upgrade/nand.sh b/package/base-files/files/lib/upgrade/nand.sh
+--- a/package/base-files/files/lib/upgrade/nand.sh
++++ b/package/base-files/files/lib/upgrade/nand.sh
+@@ -122,39 +122,8 @@
+ }
+ 
+ nand_attach_ubi() {
+-	local ubipart="$1"
+-	local has_env="${2:-0}"
+-
+-	local mtdnum="$( find_mtd_index "$ubipart" )"
+-	if [ ! "$mtdnum" ]; then
+-		>&2 echo "cannot find ubi mtd partition $ubipart"
+-		return 1
+-	fi
+-
+-	local ubidev="$( nand_find_ubi "$ubipart" )"
+-	if [ ! "$ubidev" ]; then
+-		>&2 ubiattach -m "$mtdnum"
+-		ubidev="$( nand_find_ubi "$ubipart" )"
+-
+-		if [ ! "$ubidev" ]; then
+-			>&2 ubiformat /dev/mtd$mtdnum -y
+-			>&2 ubiattach -m "$mtdnum"
+-			ubidev="$( nand_find_ubi "$ubipart" )"
+-
+-			if [ ! "$ubidev" ]; then
+-				>&2 echo "cannot attach ubi mtd partition $ubipart"
+-				return 1
+-			fi
+-
+-			if [ "$has_env" -gt 0 ]; then
+-				>&2 ubimkvol /dev/$ubidev -n 0 -N ubootenv -s 1MiB
+-				>&2 ubimkvol /dev/$ubidev -n 1 -N ubootenv2 -s 1MiB
+-			fi
+-		fi
+-	fi
+-
+-	echo "$ubidev"
+-	return 0
++    [ "$1" = ax53-stock ] || return 1
++    nand_find_ubi "$1"
+ }
+ 
+ nand_detach_ubi() {
+@@ -213,7 +182,7 @@
+ 	[ "$data_ubivol" ] && { nand_remove_ubiblock $data_ubivol || return 1; }
+ 
+ 	# kill volumes
+-	[ "$kern_ubivol" ] && ubirmvol /dev/$kern_ubidev -N "$CI_KERNPART" || :
++	[ "$kern_ubivol" ] && ubirmvol /dev/$kern_ubidev -N "$CI_KERNPART" || return 1
+ 	[ "$root_ubivol" ] && ubirmvol /dev/$root_ubidev -N "$CI_ROOTPART" || :
+ 	[ "$data_ubivol" ] && ubirmvol /dev/$data_ubidev -N rootfs_data || :
+ 
+diff --git a/target/linux/qualcommax/ipq50xx/base-files/lib/upgrade/platform.sh b/target/linux/qualcommax/ipq50xx/base-files/lib/upgrade/platform.sh
+--- a/target/linux/qualcommax/ipq50xx/base-files/lib/upgrade/platform.sh
++++ b/target/linux/qualcommax/ipq50xx/base-files/lib/upgrade/platform.sh
+@@ -722,48 +722,6 @@
+ }
+ 
+ # AX53 EU v1 uses board data from its own read-only factory partition.
+-ax53_v1_layout() {
+-	local m=/sys/class/mtd/mtd11 u=/sys/class/ubi/ubi0 v
+-	local provision=/sys/class/ubi/ubi0_127
+-	[ "$(cat "$m/name")" = rootfs ] &&
+-	[ "$(cat "$m/offset")" = 6553600 ] &&
+-	[ "$(cat "$m/size")" = 44040192 ] &&
+-	[ "$(cat "$m/flags")" = 0x400 ] &&
+-	[ "$(cat "$m/erasesize")" = 131072 ] &&
+-	[ "$(cat "$m/writesize")" = 2048 ] &&
+-	[ "$(cat /sys/class/mtd/mtd12/name)" = audit-rootfs_1 ] &&
+-	[ "$(cat /sys/class/mtd/mtd12/flags)" = 0x0 ] &&
+-	[ "$(find_mtd_index rootfs)" = 11 ] &&
+-	[ "$(nand_find_ubi rootfs)" = ubi0 ] &&
+-	[ "$(cat "$u/mtd_num")" = 11 ] &&
+-	[ "$(cat "$u/ro_mode")" = 0 ] &&
+-	[ "$(cat "$u/eraseblock_size")" = 126976 ] &&
+-	[ "$(cat "$u/max_vol_count")" = 128 ] &&
+-	[ "$(cat "$u/total_eraseblocks")" = 336 ] &&
+-	[ "$(cat "$u/bad_peb_count")" = 0 ] &&
+-	[ "$(cat "$u"_0/name)" = kernel ] &&
+-	[ "$(cat "$u"_1/name)" = rootfs ] &&
+-	[ "$(cat "$u"_2/name)" = rootfs_data ] &&
+-	grep -qw 'ubi.mtd=rootfs' /proc/cmdline &&
+-	grep -qw 'root=/dev/ubiblock0_1' /proc/cmdline || return 1
+-	for v in "$u"_0 "$u"_1 "$u"_2; do
+-		[ "$(cat "$v/upd_marker")" = 0 ] &&
+-		[ "$(cat "$v/corrupted")" = 0 ] || return 1
+-	done
+-	# The initial UBI has three volumes. nand.sh can add provisioning at the last ID.
+-	case "$(cat "$u/volumes_count")" in
+-		3) [ ! -e "$provision" ] ;;
+-		4)
+-			[ "$(cat "$provision/name")" = provisioning ] &&
+-			[ "$(cat "$provision/type")" = dynamic ] &&
+-			[ "$(cat "$provision/reserved_ebs")" = 2 ] &&
+-			[ "$(cat "$provision/upd_marker")" = 0 ] &&
+-			[ "$(cat "$provision/corrupted")" = 0 ]
+-			;;
+-		*) return 1 ;;
+-	esac
+-}
+-
+ ax53_v1_image() {
+ 	local file="$1" dir=sysupgrade-tplink_archer-ax53-v1 meta bytes hash part
+ 	[ -f "$file" ] || return 1
+@@ -791,19 +749,84 @@
+ 	return 0
+ }
+ 
++# AX53 EU v1 factory conversion only. Loaded by the RAM image, never installed.
++ax53_factory_layout() {
++	local m=/sys/class/mtd n expected sums
++	[ "$(board_name)" = tplink,archer-ax53-v1 ] &&
++	grep -qw 'ax53_install=1' /proc/cmdline &&
++	! grep -Eq '(^| )(root=|ubi[.]mtd=)' /proc/cmdline &&
++	! grep -q ' /overlay ' /proc/mounts &&
++	[ "$(find_mtd_index ax53-stock)" = 11 ] &&
++	[ "$(cat "$m/mtd11/offset")" = 6553600 ] &&
++	[ "$(cat "$m/mtd11/size")" = 44040192 ] &&
++	[ "$(cat "$m/mtd11/erasesize")" = 131072 ] &&
++	[ "$(cat "$m/mtd11/writesize")" = 2048 ] &&
++	[ "$(cat "$m/mtd11/oobsize")" = 64 ] &&
++	[ "$(cat "$m/mtd11/bad_blocks")" = 0 ] &&
++	[ "$(cat "$m/mtd11/flags")" = 0x400 ] &&
++	[ "$(cat "$m/mtd7/name")" = audit-APPSBLENV ] &&
++	[ "$(cat "$m/mtd12/name")" = audit-rootfs_1 ] &&
++	[ "$(cat "$m/mtd12/offset")" = 50593792 ] &&
++	[ "$(cat "$m/mtd12/size")" = 44040192 ] &&
++	[ -z "$(nand_find_ubi ax53-stock)" ] || return 1
++	for n in 0 1 2 3 4 5 6 7 8 9 10 12 13 14 15 16; do
++		[ "$(cat "$m/mtd$n/flags")" = 0x0 ] || return 1
++	done
++	[ -f /tmp/ax53-stock.sha256 ] &&
++	[ "$(wc -c < /tmp/ax53-stock.sha256)" = 65 ] || {
++		echo "AX53: missing backup receipt /tmp/ax53-stock.sha256" >&2
++		return 1
++	}
++	expected="$(cat /tmp/ax53-stock.sha256)" || return 1
++	sums="$(sha256sum /dev/mtd7 /dev/mtd9 /dev/mtd11)" || return 1
++	sums="$(printf '%s\n' "$sums" | sha256sum)" || return 1
++	[ "${sums%% *}" = "$expected" ] && [ "$(cat "$m/mtd11/ecc_failures")" = 0 ]
++}
++
+ ax53_v1_check() {
+-	ax53_v1_layout || { echo "AX53 v1: unexpected active NAND layout" >&2; return 74; }
+-	[ -r /lib/functions/ax53-art.sh ] && . /lib/functions/ax53-art.sh &&
+-		ax53_read_art check || { echo "AX53 v1: missing or invalid read-only ART" >&2; return 74; }
+-	ax53_v1_image "$1" || { echo "AX53 v1: incompatible archive or payload" >&2; return 74; }
++	local digest
++	if type notify_firmware_no_backup >/dev/null 2>&1; then
++		notify_firmware_no_backup
++	fi
++	digest="$(sha256sum "$1")" &&
++	[ "${digest%% *}" = @AX53_SYSUPGRADE_SHA256@ ] &&
++	ax53_v1_image "$1" || { echo "AX53: wrong installer payload" >&2; return 74; }
++	. /lib/functions/ax53-art.sh
++	ax53_read_art check || { echo "AX53: invalid ART" >&2; return 74; }
++	ax53_factory_layout || { echo "AX53: require unattached factory MTD11 and matching stock backup" >&2; return 74; }
+ }
+ 
+ ax53_v1_upgrade() {
++	local dev u v
++	[ -z "$UPGRADE_BACKUP" ] && [ ! -e /tmp/sysupgrade.tgz ] || {
++		echo "AX53: first install requires sysupgrade -n" >&2
++		return 74
++	}
+ 	ax53_v1_check "$1" || return 74
+-	CI_UBIPART=rootfs
++	CI_UBIPART=ax53-stock
+ 	CI_KERNPART=kernel
+ 	CI_ROOTPART=rootfs
+ 	CI_SKIP_KERNEL_MTD=1
+ 	unset CI_KERN_UBIPART CI_ROOT_UBIPART CI_DATA_UBIPART
++	ubiattach -m 11 || return 74
++	dev="$(nand_find_ubi ax53-stock)" || return 74
++	[ -n "$dev" ] || return 74
++	u=/sys/class/ubi/$dev
++	[ "$(cat "$u/mtd_num")" = 11 ] &&
++	[ "$(cat "$u/ro_mode")" = 0 ] &&
++	[ "$(cat "$u/eraseblock_size")" = 126976 ] &&
++	[ "$(cat "$u/total_eraseblocks")" = 336 ] &&
++	[ "$(cat "$u/bad_peb_count")" = 0 ] &&
++	[ "$(cat "$u/volumes_count")" = 2 ] &&
++	[ "$(cat "${u}_0/name")" = kernel ] &&
++	[ "$(cat "${u}_0/type")" = static ] &&
++	[ "$(cat "${u}_1/name")" = ubi_rootfs ] &&
++	[ "$(cat "${u}_1/type")" = dynamic ] || return 74
++	for v in "${u}_0" "${u}_1"; do
++		[ "$(cat "$v/upd_marker")" = 0 ] &&
++		[ "$(cat "$v/corrupted")" = 0 ] || return 74
++	done
++	# Destructive boundary. Only remove the OEM filesystem on the checked device.
++	ubirmvol "/dev/$dev" -N ubi_rootfs || return 74
+ 	nand_do_upgrade "$1"
+ }

@@ -91,7 +91,9 @@ Verify the backup from the repository root before proceeding.
 
 Proceed only after ten successful checksum results and `Backup verification passed`. Store a second verified copy separately. The secondary slot is not a substitute for a backup. Even starting stock firmware can change shared data on flash.
 
-Once the receiver has finished and U-Boot is idle at `IPQ5018#`, you can power down the router during the build. Restore Internet access on the PC for the source downloads. Reconnect the isolated LAN4 link before guide 04.
+For a [first installation](../nss/installer/README.md), stop the receiver, stay in U-Boot and generate the receipt on the PC. A new vendor boot can invalidate the receipt.
+
+For a private RAM test, once the receiver has finished and U-Boot is idle at `IPQ5018#`, you can power down the router during the build. Restore Internet access on the PC for the source downloads. Reconnect the isolated LAN4 link before guide 04.
 
 ## References
 

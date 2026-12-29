@@ -2,7 +2,7 @@
 
 [Guide index](README.md) · [Previous: NAND installation](05-nand-installation.md)
 
-**Status: returning from a temporary boot is documented below.** The secondary TP-Link slot reached early userspace on one unit. Full factory restoration has not been validated.
+**Returning from a temporary boot** is documented below. On one EU v1 we also restored the original primary slot from that router’s own verified backup. TP-Link booted with the previous settings. This was a separate maintenance operation. The stock-install kit converts TP-Link firmware to OpenWrt only.
 
 If a sysupgrade just started, keep the router powered and monitor the UART log. A disconnected SSH session or a lost browser connection is expected during reboot. Once Linux is back, use [the post-upgrade checks](07-sysupgrade.md#verify-the-reboot) before considering recovery.
 

@@ -106,4 +106,4 @@ Look for `both ART board files verified in RAM`, NSS values `1` and `4608` with 
 
 ## Test coverage
 
-One EU v1 completed two LuCI upgrades and a private transition over SSH with settings retained. The installed validator accepted the common archive in both LuCI and `sysupgrade -T`. The versioned development package was checked offline. A hosted build, a fresh install from stock, an upgrade without settings and recovery after an interrupted write remain unverified. [Detailed measurements](../nss/sysupgrade/README.md#what-we-verified-after-reboot).
+One EU v1 completed two LuCI upgrades and a private transition over SSH with settings retained. The installed validator accepted the common archive in both LuCI and `sysupgrade -T`. A locally built installer successfully converted a restored stock unit using the hosted sysupgrade package from commit `8042760e`. Upgrading an existing OpenWrt installation without keeping settings and recovery after an interrupted write remain unverified. [Detailed measurements](../nss/sysupgrade/README.md#what-we-verified-after-reboot).

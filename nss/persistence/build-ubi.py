@@ -56,7 +56,7 @@ def nodes(blob):
     raise ValueError("Missing FDT end")
 
 
-def check_fit(blob):
+def check_fit(blob, *, installer=False):
     tree = nodes(blob)
     config = tree["/configurations/config@mp02.1"]
     for role in ("kernel", "fdt"):
@@ -74,9 +74,10 @@ def check_fit(blob):
 
     dt = nodes(tree["/images/fdt-1"]["data"])
     require(b"tplink,archer-ax53-v1" in dt[""]["compatible"].split(b"\0"), "Wrong board")
-    require(dt["/chosen"]["bootargs-override"] ==
-            b"ubi.mtd=rootfs root=/dev/ubiblock0_1 rootfstype=squashfs rootwait coherent_pool=512K\0",
-            "Wrong NAND boot arguments")
+    bootargs = (b"coherent_pool=512K ax53_install=1" if installer else
+                b"ubi.mtd=rootfs root=/dev/ubiblock0_1 rootfstype=squashfs rootwait coherent_pool=512K")
+    require(dt["/chosen"]["bootargs-override"] == bootargs + bytes(1), "Wrong boot arguments")
+    primary = b"ax53-stock" if installer else b"rootfs"
     bus = "/soc@0/spi@79b0000"
     flash = bus + "/flash@0"
     require(dt[bus]["status"] == dt["/soc@0/dma-controller@7984000"]["status"] == b"okay\0",
@@ -92,12 +93,16 @@ def check_fit(blob):
         require(start == end and size > 0 and size % PEB == 0, "Invalid NAND bounds")
         require(("read-only" in props) == (i != 11), f"Wrong write protection on MTD{i}")
         if i == 11:
-            require((props["label"], start, size) == (b"rootfs\0", 0x640000, 0x2a00000),
+            require((props["label"], start, size) == (primary + bytes(1), 0x640000, 0x2a00000),
                     "Wrong primary slot")
         end += size
     require(layout[9]["label"] == b"audit-ART\0" and
             struct.unpack(">II", layout[9]["reg"]) == (0x4c0000, 0x100000), "Wrong ART partition")
     require(end == 128 << 20, "Expected 128 MiB of NAND")
+    require(layout[7]["label"] == b"audit-APPSBLENV\0" and
+            layout[12]["label"] == b"audit-rootfs_1\0" and
+            struct.unpack(">II", layout[12]["reg"]) == (0x3040000, 0x2a00000), "Wrong secondary slot or environment")
+    return kernel["data"]
 
 
 def check_rootfs(path):

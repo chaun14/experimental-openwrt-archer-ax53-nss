@@ -6,13 +6,14 @@ Check the label **before downloading anything**. These guides cover the Archer A
 
 | What is running now? | What you can do |
 | --- | --- |
-| TP-Link firmware | Try OpenWrt temporarily. Follow [01](01-hardware-and-uart.md) → [02](02-backup-and-recovery.md) → [03](03-building-openwrt.md) → [04](04-booting-openwrt.md). A normal reboot ends the test. |
-| OpenWrt with a recovery or initramfs banner | [Check Wi-Fi and NSS](04-booting-openwrt.md#verify-the-running-system). Keep the firmware upgrade button untouched. Settings disappear at reboot. |
+| TP-Link firmware, first installation | Get the [stock-install artifact](../nss/sysupgrade/README.md#github-actions) and follow its [UART and backup procedure](../nss/installer/README.md). |
+| TP-Link firmware, temporary test | Try OpenWrt temporarily. Follow [01](01-hardware-and-uart.md) → [02](02-backup-and-recovery.md) → [03](03-building-openwrt.md) → [04](04-booting-openwrt.md). A normal reboot ends the test. |
+| Private guide 03 initramfs | [Check Wi-Fi and NSS](04-booting-openwrt.md#verify-the-running-system). Keep the firmware upgrade button untouched. Settings disappear at reboot. |
 | AX53-NSS already installed on NAND | Start with [07 · Updating an installed system](07-sysupgrade.md). Check the running validator before choosing an image. Some earlier builds block upgrades. |
 | No normal boot or uncertain firmware | Save the UART log and start with [06 · Recovery and stock firmware](06-restoring-stock.md). |
-| Building NAND images for development | [05 · Build the NAND images](05-nand-installation.md) covers offline packaging. There is no public first-install procedure from stock yet. |
+| Building NAND images for development | [05 · Build the NAND images](05-nand-installation.md) covers offline packaging and building an installer locally. |
 
-**There is no file here for the TP-Link web updater.** The current GitHub Actions workflow targets existing compatible NAND installations. It does not supply the RAM test image.
+**There is no file here for the TP-Link web updater.** The stock installer has write access to MTD11. The private RAM test from guide 03 disables NAND access.
 
 ## What you need for a first RAM boot
 
@@ -41,6 +42,7 @@ Start host commands here unless a guide names another directory. Replace angle-b
 | --- | --- |
 | `ART.bin` and `AX53-NAND-128MiB.bin` | Private backup. Only the local RAM build needs `ART.bin`. Never upload either file to CI. |
 | `*initramfs*.itb` from guide 03 | TFTP into RAM as `ax53-ram.itb`. Contains this router's calibration. |
+| `ax53-install.itb` | Boot the installer via TFTP. Use its bundled sysupgrade file only after the [stock checks](../nss/installer/README.md). |
 | `primary.ubi` | Offline NAND image. Keep it out of LuCI and the RAM boot procedure. |
 | `openwrt-ax53-v1-nss-v<version>-sysupgrade.bin` | [Guide 07](07-sysupgrade.md) on a compatible installation. Verify it against the matching `SHA256SUMS`. |
 | LuCI backup `.tar.gz` | Saved configuration. Keep it private and separate from firmware files. |

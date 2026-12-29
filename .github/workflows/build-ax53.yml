@@ -1,4 +1,4 @@
-name: Build Archer AX53 EU v1 sysupgrade
+name: Build Archer AX53 EU v1 firmware
 
 on:
   workflow_dispatch:
@@ -109,13 +109,44 @@ jobs:
           grep -F "  ${packages[0]}" SHA256SUMS > ../artifact/SHA256SUMS
           (cd ../artifact && sha256sum -c SHA256SUMS)
 
-      - name: Upload sysupgrade only
+      - name: Upload sysupgrade for installed systems
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ax53-eu-v1-nss-${{ github.sha }}
           path: |
             artifact/openwrt-ax53-v1-nss-v*-sysupgrade.bin
             artifact/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+      - name: Build and verify the matching RAM installer
+        working-directory: openwrt
+        run: |
+          export CCACHE_DIR="$PWD/.ccache"
+          bash ../nss/installer/build.sh ../images ../installer
+          (cd ../installer && sha256sum -c SHA256SUMS)
+          cmp ../artifact/*.bin ../installer/*.bin
+          {
+            echo '### AX53 EU v1 first installation'
+            echo 'Use the complete stock-install kit from this run. Keep the NAND backup and receipt private.'
+            echo '```'
+            cat ../installer/TFTP.txt
+            cat ../installer/SHA256SUMS
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload first-install kit
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ax53-eu-v1-stock-install-${{ github.sha }}
+          path: |
+            installer/ax53-install.itb
+            installer/openwrt-ax53-v1-nss-v*-sysupgrade.bin
+            installer/stock-receipt.py
+            installer/README.md
+            installer/TFTP.txt
+            installer/SHA256SUMS
           if-no-files-found: error
           retention-days: 7
           compression-level: 0

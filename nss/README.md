@@ -1,8 +1,10 @@
 # AX53 v1 NSS source notes
 
-This variant reuses the board mapping and calibration findings from the [original AX53 port](../docs/HARDWARE.md). The current test profile builds an initramfs FIT (`config@mp02.1`) for the original TP-Link U-Boot. This profile disables the Linux NAND controller and sysupgrade. It uses standard router defaults with a separate WAN and LAN DHCP service. Test on an isolated network.
+This variant reuses the board mapping and calibration findings from the [original AX53 port](../docs/HARDWARE.md). The private test profile builds an initramfs FIT (`config@mp02.1`) for the original TP-Link U-Boot. This profile disables the Linux NAND controller and sysupgrade. It uses standard router defaults with a separate WAN and LAN DHCP service. Test on an isolated network.
 
 The [NAND persistence report](persistence/README.md) covers the boot selector, UBI volume layout and readback results. The [offline NAND build](../guides/05-nand-installation.md#build-a-primary-slot-image) adds [0003](persistence/0003-ax53-v1-nand.patch) in a separate tree. This patch enables NAND access and factory MAC handling. Apply [sysupgrade patch 0004](sysupgrade/README.md) after 0003 for the dynamic NAND layout. Keep both patches out of the TFTP test build.
+
+The [stock installer](installer/README.md) is a third profile. [Patch 0005](installer/0005-ax53-v1-stock-installer.patch) applies only after packaging the NAND build. The [installer build](../guides/05-nand-installation.md#build-a-matching-installer) keeps runtime ART calibration, changes the boot arguments and restricts writes to the primary slot. The installed firmware retains the normal patch 0004 updater.
 
 ## AX53-NSS version
 

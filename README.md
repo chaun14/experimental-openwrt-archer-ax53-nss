@@ -4,7 +4,7 @@ This fork brings Qualcomm **Network SubSystem (NSS)** support to the Archer AX53
 
 [Start here](guides/README.md) · [Try OpenWrt in RAM](guides/01-hardware-and-uart.md) · [Update an installed system](guides/07-sysupgrade.md) · [Recovery](guides/06-restoring-stock.md)
 
-**First installation from TP-Link firmware is still experimental.** The public RAM test ends at reboot. The sysupgrade archive requires a compatible AX53-NSS installation on NAND.
+**Running TP-Link firmware?** The experimental [first-install kit](nss/installer/README.md) requires UART, a verified NAND backup and a matching pair of images from [one workflow run](nss/sysupgrade/README.md#github-actions). The conversion has been tested on one EU v1. Neither image belongs in the TP-Link web updater.
 
 [Join the Discord server](https://discord.gg/dzy9uEprCu) to discuss the AX53 NSS port and share test results.
 
@@ -20,10 +20,10 @@ Apply only the patches listed for your source tree. For a NAND build, follow the
 ## What this fork adds
 
 - **Board support for the NSS tree.** The AX53 profile connects the RTL8367S switch to GMAC1 over 2500BASE-X and keeps the Linux DSA driver. It configures four LAN ports and a separate WAN.
-- **Wi-Fi and calibration.** The build configuration enables ath11k NSS support for the two radios. The [NAND profile](nss/sysupgrade/README.md#runtime-calibration) reads both radios from the local ART partition at boot. The TFTP profile still requires a private ART backup.
+- **Wi-Fi and calibration.** The build configuration enables ath11k NSS support for the two radios. The [NAND profile](nss/sysupgrade/README.md#runtime-calibration) reads both radios from the local ART partition at boot. The installer reads ART at boot too. The separate, non-writing RAM test profile requires a private ART backup.
 - **Memory tuning.** An optional AX53-specific patch lowers the NSS-to-host high watermark on core 0 from 16336 to 4608. Its impact on available memory and burst throughput still needs a controlled comparison.
 - **[NAND persistence](nss/persistence/README.md).** The test unit boots from the primary slot with a writable UBIFS overlay. Readbacks matched the original TP-Link bootloader and secondary slot.
-- **[Sysupgrade](nss/sysupgrade/README.md).** Two LuCI upgrades and an SSH transition on one unit retained all 34 backup files, including 14 UCI files. The [manual workflow](nss/sysupgrade/README.md#github-actions) targets a versioned sysupgrade package without device data. A hosted build remains unverified. The private RAM profile keeps upgrades disabled.
+- **[Sysupgrade](nss/sysupgrade/README.md).** Two LuCI upgrades and an SSH transition on one unit retained all 34 backup files, including 14 UCI files. The [manual workflow](nss/sysupgrade/README.md#github-actions) builds the versioned upgrade and a matching first-install kit without device data. The private RAM profile keeps upgrades disabled.
 
 ## NSS test status
 
@@ -49,7 +49,7 @@ The measurements compare development builds on a local bridge. Kernel versions, 
 
 A longer download on the early NSS build triggered three out-of-memory kills. This prompted the [AX53 buffer adjustment](nss/patches/0002-limit-ax53-v1-nss-buffers.patch). On a later build with the high watermark set to 4608, separate four-stream runs completed **90 seconds each** at **760 Mbit/s down** and **546 Mbit/s up**. Minimum sampled available memory was 11.4 MiB and 11.6 MiB respectively. We recorded no OOM kills or allocation stalls in those two runs. Long-term stability remains open.
 
-These results come from earlier development builds. We also verified LuCI access over LAN4 and brought up both radios. An earlier local initramfs build passed kernel and device tree integrity checks. The versioned NAND build was checked offline. The exact versioned RAM build still needs a hardware test.
+These results come from earlier development builds. We also verified LuCI access over LAN4 and brought up both radios. An earlier local initramfs build passed kernel and device tree integrity checks. We restored the original primary slot, confirmed TP-Link boot with the previous configuration and installed the CI sysupgrade package from a locally built RAM installer. All 14 UCI files survived reboot and all 16 MTD ranges outside the primary slot matched the backup taken after the TP-Link boot. The separate private RAM test build still needs a hardware test.
 
 ## Credits
 

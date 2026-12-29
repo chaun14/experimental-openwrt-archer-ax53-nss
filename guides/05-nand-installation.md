@@ -2,7 +2,7 @@
 
 [Guide index](README.md) · [Previous: Booting OpenWrt](04-booting-openwrt.md)
 
-**Scope.** Build and verify a primary-slot UBI image offline. The build also generates a LuCI package. There is no general installer. The guide 03 FIT is for [TFTP testing](04-booting-openwrt.md) only.
+**For a first installation from stock**, download the [complete workflow kit](../nss/sysupgrade/README.md#github-actions) and follow the [installer guide](../nss/installer/README.md). This page covers building the files yourself. The guide 03 FIT is for [TFTP testing](04-booting-openwrt.md) only.
 
 ## Storage on the test unit
 
@@ -12,7 +12,7 @@ The [primary slot](../nss/persistence/README.md#inside-the-primary-slot) uses th
 
 ## Build a primary-slot image
 
-If you already have a trusted sysupgrade archive, [guide 07](07-sysupgrade.md) starts with checks on the installed system. If you are on stock firmware, you can build and inspect the outputs offline. There is no public first installer yet.
+If you already have a trusted sysupgrade archive, [guide 07](07-sysupgrade.md) starts with checks on the installed system.
 
 The build runs without a local ART file. The firmware reads calibration from the [read-only factory partition](../nss/sysupgrade/README.md#runtime-calibration) at boot. Keep a verified NAND backup for recovery.
 
@@ -69,11 +69,20 @@ Expect two successful checks in `../ax53-upgrade`.
 | --- | --- |
 | `openwrt-ax53-v1-nss-v<version>-sysupgrade.bin` | Update a compatible AX53-NSS installation using [guide 07](07-sysupgrade.md). |
 | `primary.ubi` | Initial dynamic volume contents for offline inspection. Never upload to LuCI or the TP-Link web interface. |
-| `SHA256SUMS` | Local manifest covering both outputs. The CI artifact only includes the upgrade archive and its checksum. |
+| `SHA256SUMS` | Local manifest covering both outputs. The smaller CI artifact contains this archive and its checksum. |
 
-**Stop here on stock firmware.** The UBI image is smaller than the partition. Empty space is allocated when UBI attaches. Replacing the whole slot discards the overlay and any provisioning volume. A successful build alone cannot identify a safe flash target.
+### Build a matching installer
 
-## Readiness checks for a future installer
+For a first installation, stay in the completed NAND tree and run the second build once. It modifies the disposable tree for RAM boot, applies patch 0005 and pins the exact sysupgrade archive. Use a fresh checkout for subsequent NAND builds. Keep the output directory new and outside the build tree.
+
+```sh
+JOBS=4 bash "$PORT/installer/build.sh" ../ax53-upgrade ../ax53-installer
+(cd ../ax53-installer && sha256sum -c SHA256SUMS && cat TFTP.txt)
+```
+
+Follow the [installer guide](../nss/installer/README.md) using only the verified files in `ax53-installer`. Keep `primary.ubi` offline. It contains no backup or existing overlay.
+
+## Installation checks
 
 | Check | Evidence needed before any write |
 | --- | --- |
@@ -83,7 +92,7 @@ Expect two successful checks in `../ax53-upgrade`.
 | Target isolation | The maintenance image exposes only the intended primary slot for writing and has no UBI attachment to it |
 | Image identity | Board-specific kernel, device tree and SquashFS fit the planned volumes and match the build outputs |
 
-The diagnostic boot used for readback, the maintenance environment and the installed firmware were separate builds. None is interchangeable with the published initramfs profile. A passed checklist alone does not establish a safe write procedure.
+The installer exposes MTD11 as `ax53-stock` and leaves it unattached until conversion. The private guide 03 initramfs disables NAND. Confirm which one booted before proceeding.
 
 ## How persistence was verified
 
