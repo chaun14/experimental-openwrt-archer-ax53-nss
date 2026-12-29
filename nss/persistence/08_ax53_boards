@@ -1,0 +1,2 @@
+. /lib/functions/ax53-art.sh
+boot_hook_add preinit_main ax53_board_preinit

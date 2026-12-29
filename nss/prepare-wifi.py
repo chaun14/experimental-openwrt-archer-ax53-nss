@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare a private Wi-Fi overlay in a fresh, patched AX53 v1 build tree."""
+"""Prepare Wi-Fi in a fresh, patched AX53 v1 build tree."""
 from functools import reduce
 from hashlib import sha256
 from operator import xor
@@ -10,7 +10,7 @@ import subprocess
 import sys
 
 if len(sys.argv) != 2:
-    sys.exit("Usage: python3 prepare-wifi.py /private/path/ART.bin")
+    sys.exit("Usage: python3 prepare-wifi.py --nand | /private/path/ART.bin")
 if Path("files").exists():
     sys.exit("Refusing to merge an existing files/ overlay. Use a fresh checkout.")
 config = Path(".config").read_text().splitlines()
@@ -27,18 +27,18 @@ hotplug = (target / "ipq50xx/base-files/etc/hotplug.d/firmware/11-ath11k-caldata
 if nand != ("ubi.mtd=rootfs " in dts) or nand != ("ax53_caldata()" in hotplug):
     sys.exit("AX53 build configuration and NAND patch do not match.")
 
-art = Path(sys.argv[1]).read_bytes()
-if len(art) != 0x100000:
-    sys.exit("Expected a 1 MiB raw ART partition without OOB bytes.")
+if nand != (sys.argv[1] == "--nand"):
+    sys.exit("Use --nand for SquashFS or this router's ART.bin for initramfs.")
 files = {}
-for chip, offset, bus in (("IPQ5018", 0x1000, "c000000"), ("QCN6122", 0x26800, "b00a040")):
-    block = art[offset:offset+0x20000]
-    if block[:4] != bytes.fromhex("01000404") or reduce(xor, struct.unpack("<65536H", block)) != 0xffff:
-        sys.exit(f"Unexpected {chip} calibration header or checksum.")
-    files[f"{chip}/hw1.0/board.bin"] = block
-    # The NAND hotplug handler reads ART at runtime and assigns the radio MAC.
-    # A preinstalled cal file would bypass it.
-    if ram:
+if ram:
+    art = Path(sys.argv[1]).read_bytes()
+    if len(art) != 0x100000:
+        sys.exit("Expected a 1 MiB raw ART partition without OOB bytes.")
+    for chip, offset, bus in (("IPQ5018", 0x1000, "c000000"), ("QCN6122", 0x26800, "b00a040")):
+        block = art[offset:offset+0x20000]
+        if block[:4] != bytes.fromhex("01000404") or reduce(xor, struct.unpack("<65536H", block)) != 0xffff:
+            sys.exit(f"Unexpected {chip} calibration header or checksum.")
+        files[f"{chip}/hw1.0/board.bin"] = block
         files[f"{chip}/hw1.0/cal-ahb-{bus}.wifi.bin"] = block
 
 archive = Path("dl/ath11k-firmware-2024.10.14~15f05012.tar.zst")
@@ -62,4 +62,20 @@ for name, data in files.items():
         parent.chmod(0o755)
     path.write_bytes(data)
     path.chmod(0o600)
-print("Wi-Fi overlay ready. Keep files/ and all resulting images private.")
+if nand:
+    # Preserve the board file names expected by ath11k while keeping the data in RAM.
+    for chip in ("IPQ5018", "QCN6122"):
+        directory = Path("files/lib/firmware/ath11k") / chip / "hw1.0"
+        directory.mkdir(parents=True, exist_ok=True)
+        directory.parent.chmod(0o755)
+        directory.chmod(0o755)
+        (directory / "board.bin").symlink_to(f"/tmp/ax53-boards/{chip}.bin")
+    for folder, name in (("functions", "ax53-art.sh"), ("preinit", "08_ax53_boards")):
+        directory = Path("files/lib") / folder
+        directory.mkdir(exist_ok=True)
+        directory.chmod(0o755)
+        shutil.copyfile(Path(__file__).resolve().parent / "persistence" / name, directory / name)
+        (directory / name).chmod(0o644)
+    print("NAND Wi-Fi overlay ready. Board data will be read from ART at boot.")
+else:
+    print("Wi-Fi overlay ready. Keep files/ and all resulting images private.")

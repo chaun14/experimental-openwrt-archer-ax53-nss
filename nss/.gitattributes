@@ -3,3 +3,5 @@
 *.config text eol=lf
 *.py text eol=lf
 *.md text eol=lf
+*.sh text eol=lf
+persistence/08_ax53_boards text eol=lf

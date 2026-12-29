@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build a private AX53 EU v1 primary-slot UBI file from local OpenWrt outputs."""
+"""Package AX53 EU v1 NAND images using on-device ART calibration."""
 import argparse
 import hashlib
 import json
@@ -13,11 +13,10 @@ import zlib
 
 TOOLS = Path("staging_dir/host/bin").resolve()
 BIN = Path("bin/targets/qualcommax/ipq50xx")
-LAYOUT = Path(__file__).with_name("primary.ini").resolve()
 PEB = 131072
 LEB = PEB - 4096
-# Reserved LEBs, volume type, name, autoresize flag.
-VOLUMES = [(48, 2, b"kernel", 0), (112, 1, b"rootfs", 0), (1, 1, b"rootfs_data", 1)]
+# Match the installed validator's payload limits. UBI allocates only the LEBs needed.
+MAX_LEBS = (48, 112)  # kernel, SquashFS
 
 
 def require(condition, message):
@@ -95,34 +94,45 @@ def check_fit(blob):
             require((props["label"], start, size) == (b"rootfs\0", 0x640000, 0x2a00000),
                     "Wrong primary slot")
         end += size
+    require(layout[9]["label"] == b"audit-ART\0" and
+            struct.unpack(">II", layout[9]["reg"]) == (0x4c0000, 0x100000), "Wrong ART partition")
     require(end == 128 << 20, "Expected 128 MiB of NAND")
 
 
-def check_rootfs(path, art, sysupgrade):
+def check_rootfs(path):
     def read(name):
         return subprocess.check_output([TOOLS / "unsquashfs4", "-cat", path, name])
 
-    require(len(art) == 0x100000, "Expected this unit's 1 MiB ART")
-    for chip, offset in (("IPQ5018", 0x1000), ("QCN6122", 0x26800)):
-        board = read(f"lib/firmware/ath11k/{chip}/hw1.0/board.bin")
-        require(board == art[offset:offset+0x20000], "ART mismatch for " + chip)
+    # Never follow board.bin links on the build host. Check the actual SquashFS entries.
+    listing = subprocess.check_output([TOOLS / "unsquashfs4", "-lln", path], text=True)
+    entries = [line.split("squashfs-root/", 1)[1] for line in listing.splitlines()
+               if "squashfs-root/" in line]
+    for chip in ("IPQ5018", "QCN6122"):
+        prefix = f"lib/firmware/ath11k/{chip}/hw1.0/"
+        link = f"{prefix}board.bin -> /tmp/ax53-boards/{chip}.bin"
+        require([entry for entry in entries if entry.startswith(prefix + "board.bin")] == [link],
+                "Expected a runtime board link for " + chip)
+        require(not any(entry.startswith(prefix + "cal-") for entry in entries),
+                "Refusing preinstalled calibration for " + chip)
+    board = read("lib/firmware/ath11k/IPQ5018/hw1.0/board-2.bin")
+    require(hashlib.sha256(board).hexdigest() ==
+            "dfc1f2246d65385bf30a414d140e1b6e1ef60b57ea13e3b14f0c8cda25eac9ca",
+            "Wrong generic IPQ5018 board database")
+    for directory, name in (("functions", "ax53-art.sh"), ("preinit", "08_ax53_boards")):
+        require(read(f"lib/{directory}/{name}") == Path(__file__).with_name(name).read_bytes(),
+                "Missing or stale runtime ART handler: " + name)
     require(b"ax53_caldata()" in read("etc/hotplug.d/firmware/11-ath11k-caldata"),
             "Missing factory calibration handler")
-    if not sysupgrade:
-        require(read("lib/upgrade/platform.sh").count(b"AX53 v1: NAND upgrades disabled") == 2,
-                "Missing upgrade guards")
-        return
-
+    release = read("etc/openwrt_release").decode().splitlines()
     # These are the three generic scripts from the validated build, independent of ART.
     expected = {
-        "lib/upgrade/platform.sh": "69059e0e2a25b8ae2ff4d4d874186edfbf949625ea77011927e31f8379b884d2",
+        "lib/upgrade/platform.sh": "77b1367979eabfaefed22a97a563ce581e510a1992d69bf7292f20fb3a442cad",
         "lib/upgrade/nand.sh": "256a3e9212e73f65f9bf81d0b003d1bb4e44aea2e5ff2c8d63620ec8af1459b0",
         "sbin/sysupgrade": "4e05ecd976caadafd0d169e1a592a0d2a4b365f8922099e660fca927fa57e6a4",
     }
     for name, digest in expected.items():
         require(hashlib.sha256(read(name)).hexdigest() == digest,
                 f"Unexpected {name}. Check the pinned sources and patch 0004.")
-    release = read("etc/openwrt_release").decode().splitlines()
     require("DISTRIB_TARGET='qualcommax/ipq50xx'" in release, "Wrong target")
     require("DISTRIB_RELEASE='SNAPSHOT'" in release, "Wrong release")
     revision = next((line.split("=", 1)[1].strip("'") for line in release
@@ -155,10 +165,6 @@ def check_ubi(image, payloads, volumes):
             continue
         require(volume in (0, 1) and index == len(chunks[volume]) and
                 vid[5] == volumes[volume][1], "Unexpected UBI block")
-        if volumes[volume][1] == 2:
-            length = min(LEB, len(payloads[0]) - index * LEB)
-            require(length > 0 and int.from_bytes(vid[20:24], "big") == length and
-                    int.from_bytes(vid[32:36], "big") == crc(data[:length]), "Static kernel CRC")
         chunks[volume].append(data)
 
     require(len(tables) == 2 and tables[0] == tables[1], "Volume table mismatch")
@@ -175,7 +181,7 @@ def check_ubi(image, payloads, volumes):
         require(b"".join(blocks) == raw + b"\xff" * (-len(raw) % LEB), "Payload mismatch")
 
 
-def build_upgrade(folder, payloads, art, revision):
+def build_upgrade(folder, payloads, revision):
     """Package one pair of payloads for first installation and later upgrades."""
     board = "tplink_archer-ax53-v1"
     name = "ax53-v1-sysupgrade.bin"
@@ -193,13 +199,13 @@ def build_upgrade(folder, payloads, art, revision):
         "--rootfs", "rootfs.squashfs", name)
     kernel, root = payloads
     root += bytes(-len(root) % 1024)
-    require(len(root) <= VOLUMES[1][0] * LEB, "Padded SquashFS exceeds the upgrade limit")
+    require(len(root) <= MAX_LEBS[1] * LEB, "Padded SquashFS exceeds the upgrade limit")
     meta = {
         "metadata_version": "1.1", "compat_version": "1.0",
         "supported_devices": ["tplink,archer-ax53-v1"],
         "version": {"dist": "OpenWrt", "version": "SNAPSHOT", "revision": revision,
                     "target": "qualcommax/ipq50xx", "board": board},
-        "ax53": {"art": hashlib.sha256(art).hexdigest(),
+        "ax53": {"calibration": "runtime-art-v1",
                  "kernel": hashlib.sha256(kernel).hexdigest(),
                  "root": hashlib.sha256(root).hexdigest()},
     }
@@ -230,10 +236,9 @@ def build_upgrade(folder, payloads, art, revision):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("art", type=Path, help="Verified ART.bin from this unit")
-    parser.add_argument("output", type=Path, help="New private directory outside the build tree")
-    parser.add_argument("--sysupgrade", action="store_true",
-                        help="Require patch 0004 and build dynamic UBI plus a private upgrade archive")
+    parser.add_argument("output", type=Path, help="New directory outside the build tree")
+    parser.add_argument("--sysupgrade", action="store_true", required=True,
+                        help="Require patch 0004 and build dynamic UBI plus a sysupgrade archive")
     args = parser.parse_args()
     out = args.output.resolve()
     require(Path.cwd() not in (out, *out.parents) and not out.exists(), "Use a new sibling directory")
@@ -242,7 +247,7 @@ def main():
     for i, suffix in enumerate(("uImage.itb", "squashfs-rootfs.bin")):
         files = list(BIN.glob("*-tplink_archer-ax53-v1-" + suffix))
         require(len(files) == 1, "Expected exactly one AX53 v1 " + suffix)
-        limit = VOLUMES[i][0]
+        limit = MAX_LEBS[i]
         size = files[0].stat().st_size
         require(0 < size <= limit * LEB, "Volume size exceeded or empty input: " + suffix)
         print(f"{suffix}: {size} bytes, {(size + LEB - 1) // LEB}/{limit} LEBs")
@@ -252,16 +257,9 @@ def main():
         folder = Path(tmp)
         (folder / "kernel.itb").write_bytes(payloads[0])
         (folder / "rootfs.squashfs").write_bytes(payloads[1])
-        art = args.art.read_bytes()
-        revision = check_rootfs(folder / "rootfs.squashfs", art, args.sysupgrade)
-        if args.sysupgrade:
-            archive = build_upgrade(folder, payloads, art, revision)
-            outputs = ["primary.ubi", archive]
-        else:
-            subprocess.run([TOOLS / "ubinize", "-p", str(PEB), "-m", "2048", "-s", "2048",
-                            "-o", "primary.ubi", LAYOUT], cwd=folder, check=True)
-            check_ubi((folder / "primary.ubi").read_bytes(), payloads, VOLUMES)
-            outputs = ["kernel.itb", "rootfs.squashfs", "primary.ubi"]
+        revision = check_rootfs(folder / "rootfs.squashfs")
+        archive = build_upgrade(folder, payloads, revision)
+        outputs = ["primary.ubi", archive]
         with (folder / "SHA256SUMS").open("x") as sums:
             for name in outputs:
                 digest = hashlib.sha256((folder / name).read_bytes()).hexdigest()
@@ -269,7 +267,7 @@ def main():
         out.mkdir(mode=0o700)
         for name in outputs + ["SHA256SUMS"]:
             (folder / name).rename(out / name)
-    print(f"Verified private UBI candidate in {out}. Offline testing only.")
+    print(f"Verified NAND build outputs in {out}. No device was modified.")
 
 
 if __name__ == "__main__":

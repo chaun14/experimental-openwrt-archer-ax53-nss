@@ -27,7 +27,7 @@ diff --git a/target/linux/qualcommax/ipq50xx/base-files/lib/upgrade/platform.sh 
  REQUIRE_IMAGE_METADATA=1
  
 -RAMFS_COPY_BIN='cmp dumpimage fw_printenv fw_setenv head seq'
-+RAMFS_COPY_BIN='sha256sum jsonfilter cmp dumpimage fw_printenv fw_setenv head seq'
++RAMFS_COPY_BIN='sha256sum jsonfilter mktemp cmp dumpimage fw_printenv fw_setenv head seq'
  RAMFS_COPY_DATA='/etc/fw_env.config /var/lock/fw_printenv.lock'
  
  fritzbox_remove_oem_ubi_volumes() {
@@ -49,12 +49,12 @@ diff --git a/target/linux/qualcommax/ipq50xx/base-files/lib/upgrade/platform.sh 
  	avm,fritzbox-4050)
  		sync
  		CI_KERNPART="fit0"
-@@ -720,3 +720,91 @@
+@@ -720,3 +720,90 @@
  		;;
  	esac
  }
 +
-+# AX53 v1 private test build. Keep the payload format and NAND writer upstream.
++# AX53 EU v1 uses board data from its own read-only factory partition.
 +ax53_v1_layout() {
 +	local m=/sys/class/mtd/mtd11 u=/sys/class/ubi/ubi0 v
 +	local provision=/sys/class/ubi/ubi0_127
@@ -66,8 +66,6 @@ diff --git a/target/linux/qualcommax/ipq50xx/base-files/lib/upgrade/platform.sh 
 +	[ "$(cat "$m/writesize")" = 2048 ] &&
 +	[ "$(cat /sys/class/mtd/mtd12/name)" = audit-rootfs_1 ] &&
 +	[ "$(cat /sys/class/mtd/mtd12/flags)" = 0x0 ] &&
-+	[ "$(cat /sys/class/mtd/mtd9/name)" = audit-ART ] &&
-+	[ "$(cat /sys/class/mtd/mtd9/size)" = 1048576 ] &&
 +	[ "$(find_mtd_index rootfs)" = 11 ] &&
 +	[ "$(nand_find_ubi rootfs)" = ubi0 ] &&
 +	[ "$(cat "$u/mtd_num")" = 11 ] &&
@@ -106,8 +104,7 @@ diff --git a/target/linux/qualcommax/ipq50xx/base-files/lib/upgrade/platform.sh 
 +	[ "$(jsonfilter -s "$meta" -e '@.supported_devices[*]')" = tplink,archer-ax53-v1 ] &&
 +	[ "$(jsonfilter -s "$meta" -e '@.compat_version')" = 1.0 ] &&
 +	[ "$(jsonfilter -s "$meta" -e '@.version.target')" = qualcommax/ipq50xx ] || return 1
-+	hash="$(sha256sum /dev/mtd9)" || return 1
-+	[ "${hash%% *}" = "$(jsonfilter -s "$meta" -e '@.ax53.art')" ] || return 1
++	[ "$(jsonfilter -s "$meta" -e '@.ax53.calibration')" = runtime-art-v1 ] || return 1
 +	# Reject raw FIT/UBI, missing members, duplicates and extra directories.
 +	[ "$(nand_get_magic_long "$file" cat)" = 73797375 ] || return 1
 +	[ "$(tar tf "$file")" = "$(printf '%s\n' "$dir/" "$dir/CONTROL" "$dir/kernel" "$dir/root")" ] &&
@@ -129,7 +126,9 @@ diff --git a/target/linux/qualcommax/ipq50xx/base-files/lib/upgrade/platform.sh 
 +
 +ax53_v1_check() {
 +	ax53_v1_layout || { echo "AX53 v1: unexpected active NAND layout" >&2; return 74; }
-+	ax53_v1_image "$1" || { echo "AX53 v1: incompatible archive, payload or calibration" >&2; return 74; }
++	[ -r /lib/functions/ax53-art.sh ] && . /lib/functions/ax53-art.sh &&
++		ax53_read_art check || { echo "AX53 v1: missing or invalid read-only ART" >&2; return 74; }
++	ax53_v1_image "$1" || { echo "AX53 v1: incompatible archive or payload" >&2; return 74; }
 +}
 +
 +ax53_v1_upgrade() {
