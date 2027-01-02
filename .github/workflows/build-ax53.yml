@@ -24,10 +24,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 330
     env:
-      OPENWRT_REV: 519cb93863b997c3e08ddaaa249fa5013d111fb6
-      PACKAGES_REV: 2cdd21341ffaff7d5c3f77776962ab0100c2267f
-      LUCI_REV: c36cec6b1bb77b211c249b8506e0f0831d639ffd
-      NSS_REV: 8f066ac3d502199a7b073b4295add18d4b400c70
+      OPENWRT_REV: 5c3d450023b891fd8e07a4dfbca03d9c1e27f865
+      PACKAGES_REV: fd96727ede82637deb2ea6438559a6f6411ba4cf
+      LUCI_REV: e323cbcfa54eee0b74501d0433ef12847cab7b29
+      NSS_REV: 3e0f15825fd1e1cae821352925f4195bbd1a55c7
       CCACHE_MAXSIZE: 2G
     defaults:
       run:
@@ -81,23 +81,25 @@ jobs:
           fetch_revision feeds/nss kuncy7/nss-packages "$NSS_REV"
           ./scripts/feeds update -i packages luci nss
           ./scripts/feeds install -a -p nss
-          ./scripts/feeds install luci-light
+          ./scripts/feeds install luci-light luci-app-package-manager
           sed -e 's/^CONFIG_TARGET_ROOTFS_INITRAMFS=y$/# CONFIG_TARGET_ROOTFS_INITRAMFS is not set/' \
               -e 's/^# CONFIG_TARGET_ROOTFS_SQUASHFS is not set$/CONFIG_TARGET_ROOTFS_SQUASHFS=y/' \
               "$port/ax53.config" > .config
           # OpenWrt only accepts CONFIG_CCACHE when developer options are visible.
           printf '%s\n' CONFIG_DEVEL=y CONFIG_CCACHE=y >> .config
           make defconfig
-          for setting in TARGET_qualcommax_ipq50xx_DEVICE_tplink_archer-ax53-v1 TARGET_ROOTFS_SQUASHFS ATH11K_NSS_SUPPORT PACKAGE_luci-light CCACHE; do
+          for setting in TARGET_qualcommax_ipq50xx_DEVICE_tplink_archer-ax53-v1 TARGET_ROOTFS_SQUASHFS ATH11K_NSS_SUPPORT PACKAGE_luci-light PACKAGE_luci-app-package-manager CCACHE; do
             grep -qxF "CONFIG_${setting}=y" .config || {
               echo "::error::Missing CONFIG_${setting}=y after make defconfig"
               exit 1
             }
           done
-          grep -qxF '# CONFIG_TARGET_ROOTFS_INITRAMFS is not set' .config || {
-            echo "::error::Expected initramfs to be disabled after make defconfig"
-            exit 1
-          }
+          for setting in TARGET_ROOTFS_INITRAMFS FEED_nss; do
+            grep -qxF "# CONFIG_${setting} is not set" .config || {
+              echo "::error::Expected CONFIG_${setting} to be disabled after make defconfig"
+              exit 1
+            }
+          done
 
       - name: Cache downloads and compiler output
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5

@@ -105,9 +105,20 @@ def check_fit(blob, *, installer=False):
     return kernel["data"]
 
 
+def check_package_manager(read):
+    menu = read("usr/share/luci/menu.d/luci-app-package-manager.json")
+    require(b'admin/system/package-manager' in menu, "Missing LuCI Software menu")
+    feeds = read("etc/apk/repositories.d/distfeeds.list").splitlines()
+    require(any(line.endswith(b"/luci/packages.adb") and not line.startswith(b"#") for line in feeds),
+            "Missing LuCI package repository")
+    require(not any(b"/nss/packages.adb" in line for line in feeds), "Unexpected NSS package repository")
+
+
 def check_rootfs(path):
     def read(name):
         return subprocess.check_output([TOOLS / "unsquashfs4", "-cat", path, name])
+
+    check_package_manager(read)
 
     # Never follow board.bin links on the build host. Check the actual SquashFS entries.
     listing = subprocess.check_output([TOOLS / "unsquashfs4", "-lln", path], text=True)
@@ -141,7 +152,7 @@ def check_rootfs(path):
             and f' / {label}"' in read("usr/lib/os-release").decode(), "Inconsistent AX53 build version")
     # These are the three generic scripts from the validated build, independent of ART.
     expected = {
-        "lib/upgrade/platform.sh": "77b1367979eabfaefed22a97a563ce581e510a1992d69bf7292f20fb3a442cad",
+        "lib/upgrade/platform.sh": "6adb22855b3b765d1acc273470a7ee8ad41400dbd7136076b002daf9fb8e1ab8",
         "lib/upgrade/nand.sh": "256a3e9212e73f65f9bf81d0b003d1bb4e44aea2e5ff2c8d63620ec8af1459b0",
         "sbin/sysupgrade": "4e05ecd976caadafd0d169e1a592a0d2a4b365f8922099e660fca927fa57e6a4",
     }

@@ -32,9 +32,10 @@ sed -i -e 's/^CONFIG_TARGET_ROOTFS_SQUASHFS=y$/# CONFIG_TARGET_ROOTFS_SQUASHFS i
 echo CONFIG_TARGET_INITRAMFS_COMPRESSION_GZIP=y >> .config
 make defconfig
 grep -qx '# CONFIG_TARGET_ROOTFS_SQUASHFS is not set' .config
-for option in TARGET_ROOTFS_INITRAMFS TARGET_INITRAMFS_COMPRESSION_GZIP ATH11K_NSS_SUPPORT PACKAGE_luci-light; do
+for option in TARGET_ROOTFS_INITRAMFS TARGET_INITRAMFS_COMPRESSION_GZIP ATH11K_NSS_SUPPORT PACKAGE_luci-light PACKAGE_luci-app-package-manager; do
     grep -qx "CONFIG_${option}=y" .config
 done
+grep -qxF '# CONFIG_FEED_nss is not set' .config
 jobs=${JOBS:-$(nproc)}
 make -j"$jobs" download
 make package/base-files/clean

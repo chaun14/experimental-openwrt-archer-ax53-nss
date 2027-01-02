@@ -54,6 +54,7 @@ def verify(fit, digest, version):
         require(not re.search(r"authorized_keys|_host_key|^etc/config/(wireless|network)$|"
                               r"^lib/firmware/ath11k/.*/cal-|\bART\.bin$|ax53-stock\.sha256", name),
                 "Unexpected private or device-specific file " + name)
+    NAND["check_package_manager"](lambda name: files[name][1])
     for chip in ("IPQ5018", "QCN6122"):
         mode, target = files[f"lib/firmware/ath11k/{chip}/hw1.0/board.bin"]
         require(stat.S_ISLNK(mode) and target.removesuffix(b"\0") == f"/tmp/ax53-boards/{chip}.bin".encode(),

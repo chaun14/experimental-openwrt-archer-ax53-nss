@@ -36,7 +36,7 @@ BUILD=ax53-build
 mkdir -m 700 "$BUILD"
 cd "$BUILD"
 git init -q
-git fetch --depth=1 https://github.com/kuncy7/openwrt-nss-edma.git 519cb93863b997c3e08ddaaa249fa5013d111fb6
+git fetch --depth=1 https://github.com/kuncy7/openwrt-nss-edma.git 5c3d450023b891fd8e07a4dfbca03d9c1e27f865
 git checkout -q --detach FETCH_HEAD
 git apply --check "$PORT"/patches/*.patch
 git apply "$PORT"/patches/*.patch
@@ -48,12 +48,12 @@ checkout_feed() {
     git -C "feeds/$1" fetch --depth=1 "$2" "$3"
     git -C "feeds/$1" checkout -q --detach FETCH_HEAD
 }
-checkout_feed packages https://github.com/openwrt/packages.git 2cdd21341ffaff7d5c3f77776962ab0100c2267f
-checkout_feed luci https://github.com/openwrt/luci.git c36cec6b1bb77b211c249b8506e0f0831d639ffd
-checkout_feed nss https://github.com/kuncy7/nss-packages.git 8f066ac3d502199a7b073b4295add18d4b400c70
+checkout_feed packages https://github.com/openwrt/packages.git fd96727ede82637deb2ea6438559a6f6411ba4cf
+checkout_feed luci https://github.com/openwrt/luci.git e323cbcfa54eee0b74501d0433ef12847cab7b29
+checkout_feed nss https://github.com/kuncy7/nss-packages.git 3e0f15825fd1e1cae821352925f4195bbd1a55c7
 ./scripts/feeds update -i packages luci nss
 ./scripts/feeds install -a -p nss
-./scripts/feeds install luci-light
+./scripts/feeds install luci-light luci-app-package-manager
 ```
 
 **Branch here.** For a NAND build, continue at [guide 05, apply the NAND patches](05-nand-installation.md#apply-the-nand-patches). For a temporary TFTP boot, continue below.
@@ -109,7 +109,7 @@ Keep the FIT path, byte count and CRC32 next to your UART terminal for guide 04.
 ## References
 
 - [Pinned repositories, feeds and patch notes](../nss/README.md#source-revisions)
-- [kuncy7's IPQ50xx NSS integration](https://github.com/kuncy7/openwrt-nss-edma/blob/519cb93863b997c3e08ddaaa249fa5013d111fb6/README.ipq50xx.md)
+- [kuncy7's IPQ50xx NSS integration](https://github.com/kuncy7/openwrt-nss-edma/blob/5c3d450023b891fd8e07a4dfbca03d9c1e27f865/README.ipq50xx.md)
 - [Board configuration](../nss/ax53.config) · [Calibration helper](../nss/prepare-wifi.py) · [ART offsets](../docs/HARDWARE.md#native-calibration)
 
 **Next:** [04 · Booting OpenWrt](04-booting-openwrt.md) · [Troubleshooting](troubleshooting.md)

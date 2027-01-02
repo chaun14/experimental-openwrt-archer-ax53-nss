@@ -45,6 +45,8 @@ make defconfig
 grep -qx 'CONFIG_TARGET_ROOTFS_SQUASHFS=y' .config
 grep -qx '# CONFIG_TARGET_ROOTFS_INITRAMFS is not set' .config
 grep -qx 'CONFIG_ATH11K_NSS_SUPPORT=y' .config
+grep -qx 'CONFIG_PACKAGE_luci-app-package-manager=y' .config
+grep -qx '# CONFIG_FEED_nss is not set' .config
 make -j4 download
 python3 "$PORT/prepare-wifi.py" --nand
 make -j4
